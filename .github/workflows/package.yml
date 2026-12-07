@@ -57,12 +57,34 @@ jobs:
           path: UniXNU
           submodules: recursive
 
+      - name: uefi checkout cache
+        id: uefi-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: uefi-vermeer
+          key: uefi-vermeer-ae57e93f-v2
+
       - uses: actions/checkout@v4
+        if: steps.uefi-cache.outputs.cache-hit != 'true'
         with:
           repository: yyx2025/uefi-vermeer
           ref: ae57e93f0eb6b556f1bb964ffb12f0e78aaaf33c
           path: uefi-vermeer
           submodules: recursive
+
+      - name: save uefi checkout cache
+        if: steps.uefi-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: uefi-vermeer
+          key: uefi-vermeer-ae57e93f-v2
+
+      - name: Homebrew cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-macos-26-${{ github.run_id }}
+          restore-keys: brew-macos-26-
 
       - name: tools
         run: |
@@ -84,6 +106,14 @@ jobs:
           done
           [ "$ok" = 1 ]
 
+      - name: save Homebrew cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-macos-26-${{ github.run_id }}
+
       - name: platform seed
         env:
           seed: ${{ inputs.unique_chip_id }}
@@ -92,6 +122,24 @@ jobs:
             echo 'unique_chip_id must be 8 hex digits.' >&2
             exit 1
           fi
+
+      - name: kernel object cache
+        id: xnu-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: UniXNU/out/vermeer/*/*/tree/build/xnu
+          key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**', 'device/board.toml') }}-${{ github.run_id }}
+          restore-keys: |
+            vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**', 'device/board.toml') }}-
+
+      - name: age cached kernel objects
+        run: |
+          # make compares mtimes; a fresh checkout is newer than the cache, so
+          # touch the restored objects. The cache key changes with the patches,
+          # so an unchanged key means the sources are the same.
+          for d in UniXNU/out/vermeer/*/*/tree/build/xnu; do
+            [ -d "$d" ] && find "$d" -type f -exec touch {} +
+          done
 
       - name: fetch WiFi sources
         if: inputs.check_only != true
@@ -143,6 +191,13 @@ jobs:
               exit 1
             fi
           fi
+
+      - name: save kernel object cache
+        if: always() && hashFiles('UniXNU/out/vermeer/*/*/tree/build/xnu/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: UniXNU/out/vermeer/*/*/tree/build/xnu
+          key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**', 'device/board.toml') }}-${{ github.run_id }}
 
       - name: data seed cache
         if: always() && inputs.init_data && steps.seed-cache.outputs.cache-hit != 'true'
