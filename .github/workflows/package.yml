@@ -28,6 +28,10 @@ on:
         description: "Resolve config and patches only (scripts/package.sh --check)"
         type: boolean
         default: false
+      unique_chip_id:
+        description: "8 hex digits; seeds IOPlatformUUID. Use a device-specific value, not someone else's"
+        type: string
+        default: "00000001"
 
 permissions:
   contents: read
@@ -82,17 +86,17 @@ jobs:
 
       - name: platform seed
         env:
-          seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          seed: ${{ inputs.unique_chip_id }}
         run: |
           if ! [[ "$seed" =~ ^[0-9a-fA-F]{8}$ ]]; then
-            echo 'Set the repository secret UNIXNU_UNIQUE_CHIP_ID: 8 hex digits.' >&2
+            echo 'unique_chip_id must be 8 hex digits.' >&2
             exit 1
           fi
 
       - name: package
         working-directory: device
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
           GITHUB_TOKEN: ${{ github.token }}
           INIT_DATA: ${{ inputs.init_data }}
           OS_PROFILE: ${{ inputs.os }}
