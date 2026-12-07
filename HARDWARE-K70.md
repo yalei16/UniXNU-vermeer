@@ -25,27 +25,32 @@ DisplayDxe chain** (`VERMEER_VENDOR_HW = 0` in `uefi-vermeer`).
 
 ## Touch — Goodix GT9916 (Berlin)
 
+The Linux device tree this phone runs (`sm8550-xiaomi-vermeer.dts`) puts the
+controller on **SPI4**, not I²C:
+
 | Item | Value |
 | --- | --- |
 | compatible | `goodix,gt9916` |
-| Bus | **I²C**, address `0x5d` |
-| IRQ | GPIO 25 (0x19), flags 2 |
-| Reset | GPIO 24 (0x18) |
-| Max (driver units) | x 0x438 (1080), y 0x960 (2400) |
-| Firmware / config | `goodix_firmware_i2c.bin`, `goodix_cfg_group_i2c.bin` |
-| Supplies | `avdd`, `iovdd` |
-| Trusted-touch | `qts` SPI node (`xiaomi,vermeer-spi`), SPI IRQ 0x239 — not the normal path |
+| Bus | **SPI4**, chip select 0, 15 MHz |
+| IRQ | GPIO 25 (0x19), `IRQ_TYPE_LEVEL_LOW` |
+| Reset | GPIO 24 (0x18), active low |
+| Max (driver units) | x 1080, y 2400 |
+| Supplies | `avdd` = `vreg_l2b_3p0` |
 
-A second, SPI-attached `xiaomi,vermeer-spi` node exists for QTS trusted
-touch. The normal Android path is the I²C Berlin node above. sheng's
-`ShengNovatekTouch` (NT36532E, SPI) does not apply.
+The DTBO also carries an I²C `goodix-berlin@5d` node and a
+`xiaomi,vermeer-spi` node; the I²C one is an alternate/QTS path, not the
+active one on this unit. sheng's `ShengNovatekTouch` (NT36532E) does not
+apply; the UniXNU path should use `QcomGeniSpi` (already a component) plus a
+GT9916 Berlin protocol driver.
+
 
 ## Audio
 
 | Item | Value |
 | --- | --- |
-| Codec | `qcom,wcd938x-codec` (split codec, tx/rx SWR slaves) |
-| Speaker amps | **AW882xx** smart PA at I²C `0x34` and `0x35` |
+| Codec | `qcom,wcd9385-codec` (split codec, tx/rx SWR slaves) |
+| Speaker amps | **AW88261** smart PA at I²C `0x34` and `0x35` |
+| Amp firmware | `qcom/aw88261_acf.bin` |
 | Amp reset | GPIO 0xb6 (182) |
 | Amp IRQ | GPIO 0x62 (98), flags 2 |
 | Speaker switch | GPIO 0x44 (68) |
@@ -53,7 +58,7 @@ touch. The normal Android path is the I²C Berlin node above. sheng's
 
 sheng's `ShengCs35l43` / CS35L43 path does **not** apply. AudioReach (ADSP
 + GPR + GLINK) is common; the board HAL/amp route must be rewritten for
-AW882xx + WCD938x.
+AW88261 + WCD9385.
 
 ## GPU / GMU
 
