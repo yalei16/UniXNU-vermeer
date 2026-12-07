@@ -93,6 +93,14 @@ jobs:
             exit 1
           fi
 
+      - name: fetch WiFi sources
+        if: inputs.check_only != true
+        working-directory: device
+        run: |
+          # The macOS runtime builds the wpa_supplicant before the kernel
+          # archives run, and prepare-supplicant.py only verifies deps/.
+          bash drivers/Ath12kWifi/tools/fetch-sources.sh
+
       - uses: actions/cache/restore@v4
         id: seed-cache
         with:
