@@ -93,6 +93,12 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/cache/restore@v4
+        id: seed-cache
+        with:
+          path: UniXNU/out/vermeer/*/*/runtime/data.dbr
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}
+
       - name: package
         working-directory: device
         env:
@@ -102,13 +108,40 @@ jobs:
           OS_PROFILE: ${{ inputs.os }}
           CHECK_ONLY: ${{ inputs.check_only }}
         run: |
+          set -euo pipefail
           args=(--os "$OS_PROFILE" --uefi ../uefi-vermeer)
           if [ "$CHECK_ONLY" = true ]; then
-            args+=(--check)
-          elif [ "$INIT_DATA" = true ]; then
-            args+=(--init-data)
+            scripts/package.sh "${args[@]}" --check
+            exit 0
           fi
-          scripts/package.sh "${args[@]}"
+          if [ "$INIT_DATA" = true ]; then args+=(--init-data); fi
+
+          # macOS Data is a root-owned seed: unixnu refuses to generate it
+          # implicitly. A first pass assembles the tree and decrypts the IPSW,
+          # then stops with the exact command; run it and continue.
+          if ! scripts/package.sh "${args[@]}"; then
+            tree=$(ls -d ../UniXNU/out/vermeer/*/*/tree 2>/dev/null | head -1 || true)
+            runtime=$(ls -d ../UniXNU/out/vermeer/*/*/runtime 2>/dev/null | head -1 || true)
+            dmg=$(ls ../UniXNU/out/ipsw/*/*.dmg 2>/dev/null | grep -E 'OS|141-' | head -1 || true)
+            seed_tool="$tree/scripts/make-macos-data-seed.py"
+            if [ -n "$tree" ] && [ -n "$runtime" ] && [ -n "$dmg" ] \
+               && [ -f "$seed_tool" ] && [ ! -f "$runtime/data.dbr" ]; then
+              gib=$(python3 -c "import tomllib;d=tomllib.load(open('board.toml','rb'));print(d['os_overrides']['macos-27.3-26C5035r']['payload']['runtime']['data_gib'])")
+              echo "creating the macOS Data seed ($gib GiB, root-owned)"
+              sudo python3 "$seed_tool" "$dmg" "$runtime/data.dbr" --gib "$gib"
+              scripts/package.sh "${args[@]}"
+            else
+              echo "first pass failed for a reason other than the missing macOS seed" >&2
+              exit 1
+            fi
+          fi
+
+      - name: data seed cache
+        if: always() && inputs.init_data && steps.seed-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: UniXNU/out/vermeer/*/*/runtime/data.dbr
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}
 
       - name: images
         uses: actions/upload-artifact@v4
