@@ -61,6 +61,13 @@
             reg = <0 0x9b09a000 0 0x2000>;
             no-map;
         };
+        // Command DB the GMU driver reads its votes from. The address and size
+        // are the stock ABL tree's aop_cmd_db_region.
+        aop_cmd_db_region: aop-cmd-db-region@81c60000 {
+            compatible = "qcom,cmd-db";
+            reg = <0 0x81c60000 0 0x20000>;
+            no-map;
+        };
     };
 };
 
