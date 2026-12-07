@@ -25,6 +25,20 @@ def resolve(name, source, check_only):
                         "--filter=blob:none", "--sparse", source["url"], str(directory)], check=True)
     revision = git(directory, "rev-parse", "HEAD")
     if revision != source["commit"]:
+        # The locked ref is a branch or tag that upstream moved after the lock
+        # was written. The commit in source-lock.json is authoritative, so
+        # fetch that exact object and detach instead of failing the whole build.
+        fetched = subprocess.run(["git", "-C", str(directory), "fetch", "--depth", "1",
+                                  "origin", source["commit"]], capture_output=True, text=True)
+        if fetched.returncode:
+            # Some hosts refuse an unadvertised commit at depth 1; a filtered
+            # fetch of the commit (commits+trees, no blobs) is the fallback.
+            subprocess.run(["git", "-C", str(directory), "fetch", "--filter=blob:none",
+                            "origin", source["commit"]], check=True)
+        subprocess.run(["git", "-C", str(directory), "checkout", "--detach",
+                        source["commit"]], check=True)
+        revision = git(directory, "rev-parse", "HEAD")
+    if revision != source["commit"]:
         raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; preserve the existing checkout and select the locked source")
     paths = [path.strip("/") for path in source["paths"]]
     # Some hosts have case-folding changes in unrelated kernel headers; only
