@@ -12,7 +12,7 @@
 
 ["userdata"]
 "first_lba" = 2570304
-"last_lba" = 115933951
+"last_lba" = 26977343  # 0x1746C00000 / 4096 LBAs, measured on this phone
 "lba_bytes" = 4096
 
 
@@ -277,7 +277,7 @@ ramdisk_max_bytes = 199229440
 "skip_setup" = false
 # The persistent Data store sits below the 1 GiB log reserve at the end of userdata and must clear the root image
 # (16.4 GiB with OS, SystemOS, App and their .vroot tables). 215 GiB overlapped it by 36 MiB; 210 GiB leaves 5 GiB.
-"data_gib" = 210
+"data_gib" = 40
 # The owner apfs_boot_util for the read-only root container (launchd mount-phase-1/2), with apfs-boot-shim=1.
 "boot_shims" = true
 # The audio server plug-in as a macOS driver bundle in /Library/Audio/Plug-Ins/HAL (Library/ files of the addon).
