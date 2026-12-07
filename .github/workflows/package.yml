@@ -128,9 +128,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: UniXNU/out/vermeer/*/*/tree/build/xnu
-          key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**', 'device/board.toml') }}-${{ github.run_id }}
+          key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**') }}-${{ github.run_id }}
           restore-keys: |
-            vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**', 'device/board.toml') }}-
+            vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**') }}-
 
       - name: age cached kernel objects
         run: |
@@ -138,7 +138,10 @@ jobs:
           # touch the restored objects. The cache key changes with the patches,
           # so an unchanged key means the sources are the same.
           for d in UniXNU/out/vermeer/*/*/tree/build/xnu; do
-            [ -d "$d" ] && find "$d" -type f -exec touch {} +
+            [ -d "$d" ] || continue
+            # force a fresh link; changed archives must not be ignored
+            find "$d" -maxdepth 3 -name 'mach.*' -delete
+            find "$d" -type f -exec touch {} +
           done
 
       - name: fetch WiFi sources
@@ -197,7 +200,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/out/vermeer/*/*/tree/build/xnu
-          key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**', 'device/board.toml') }}-${{ github.run_id }}
+          key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**') }}-${{ github.run_id }}
 
       - name: data seed cache
         if: always() && inputs.init_data && steps.seed-cache.outputs.cache-hit != 'true'
