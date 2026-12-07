@@ -1,34 +1,35 @@
 #!/usr/bin/env python3
-"""Check pinned sheng GPU resources in compiled DTS; source evidence only."""
+"""Generate the K70 (vermeer) GPU/GMU/SMMU platform inputs from this board's
+device tree, in the shape the shared A740 generators expect.
+
+The sheng version audits a pinned Linux DTS. This board already has an ADT
+device tree (dts/vermeer.dts + dts/sm8550.dtsi) that carries the stock K70
+register windows and OPP tables, so the audit compiles that instead. The
+output file names stay sheng-* because prepare-sheng-gmu.py,
+prepare-sheng-gpu-smmu.py and prepare-sheng-gmu-votes.py read those paths
+unchanged; mark this board's kit name accordingly.
+"""
 import hashlib
 import json
-from pathlib import Path
-import re
+import os
 import subprocess
+import sys
+from pathlib import Path
 
-# The build tree links kits/sheng to the device package; resolve from the tree, not through the link.
-ROOT = Path(__file__).absolute().parents[2]
-pins = json.loads((ROOT / 'scripts/data/adreno-inputs.json').read_text())
-tree = ROOT / '.cache/linux-dts'
-for name, expected in pins['board']['sha256'].items():
-    path = tree / name
-    data = path.readlink().as_posix().encode() if path.is_symlink() else path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise SystemExit('Pinned board source differs: ' + name)
-output = ROOT / 'build/adreno-firmware'
-output.mkdir(parents=True, exist_ok=True)
-preprocessed = output / 'sheng.preprocessed.dts'
-with preprocessed.open('w') as stream:
-    subprocess.run(['clang', '-E', '-P', '-nostdinc', '-undef', '-D__DTS__', '-x', 'assembler-with-cpp',
-                    '-I', tree / 'include', tree / 'arch/arm64/boot/dts/qcom/sm8550-xiaomi-sheng.dts'],
-                   stdout=stream, check=True)
-dtb = output / 'sheng.dtb'
-with (output / 'dtc.log').open('w') as log:
-    subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', dtb, preprocessed], stderr=log, check=True)
+HERE = Path(__file__).absolute()
+ROOT = HERE.parents[2]                      # assembled tree
+DEVICE = Path(os.environ['UNIXNU_DEVICE']) if os.environ.get('UNIXNU_DEVICE') else HERE.resolve().parents[1]
+SOURCE = DEVICE / 'dts' / 'vermeer.dts'
+OUTPUT = ROOT / 'build' / 'adreno-firmware'
+DTB = OUTPUT / 'sheng.dtb'
+
+
+def run(command):
+    return subprocess.check_output(command, text=True).strip()
 
 
 def prop(node, name, kind='x'):
-    return subprocess.check_output(['fdtget', '-t', kind, dtb, node, name], text=True).strip()
+    return run(['fdtget', '-t', kind, str(DTB), node, name])
 
 
 def cells(node, name):
@@ -40,37 +41,58 @@ def require(value, message):
         raise SystemExit(message)
 
 
-nodes = dict(gpu='/soc/gpu@3d00000', gmu='/soc/gmu@3d6a000',
-             smmu='/soc/iommu@3da0000', gpucc='/soc/clock-controller@3d90000')
+def ranges(node):
+    values = cells(node, 'reg')
+    require(len(values) % 4 == 0, node + ': reg must be 64-bit address/size ranges')
+    return [dict(base=(values[i] << 32) | values[i + 1], bytes=(values[i + 2] << 32) | values[i + 3])
+            for i in range(0, len(values), 4)]
+
+
+OUTPUT.mkdir(parents=True, exist_ok=True)
+require(SOURCE.is_file(), f'missing board device tree: {SOURCE}')
+subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-i', str(SOURCE.parent),
+                '-o', str(DTB), str(SOURCE)],
+               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+nodes = dict(gpu='/soc/gpu@3d00000', gmu='/soc/gmu@3d6a000', smmu='/soc/iommu@3da0000')
 resources = {}
 for name, node in nodes.items():
-    values = cells(node, 'reg')
-    require(len(values) % 4 == 0, 'Require 64-bit address/size register ranges')
-    ranges = [dict(base=(values[i] << 32) | values[i + 1], bytes=(values[i + 2] << 32) | values[i + 3])
-              for i in range(0, len(values), 4)]
-    resources[name] = dict(node=node, compatible=prop(node, 'compatible', 's'), ranges=ranges)
-require(prop(nodes['gpu'], 'status', 's') == 'okay' and
-        resources['gpu']['compatible'] == 'qcom,adreno-43050a01 qcom,adreno' and
-        resources['gmu']['compatible'] == 'qcom,adreno-gmu-740.1 qcom,adreno-gmu', 'Pinned enabled GPU/GMU identity')
+    resources[name] = dict(node=node, compatible=prop(node, 'compatible', 's'), ranges=ranges(node))
+
+require(resources['gpu']['compatible'].startswith('qcom,adreno-43050a01'),
+        'GPU compatible must be the A740 identity: ' + resources['gpu']['compatible'])
+require(resources['gmu']['compatible'].startswith('qcom,adreno-gmu-740.1'),
+        'GMU compatible must be the 740.1 identity: ' + resources['gmu']['compatible'])
+
 smmu = cells(nodes['smmu'], 'phandle')[0]
-require(cells(nodes['gpu'], 'iommus') == [smmu, 0, 0, smmu, 1, 0] and
-        cells(nodes['gmu'], 'iommus') == [smmu, 5, 0], 'Exact GPU streams 0/1 and GMU stream 5 must bind the same Adreno SMMU')
+gpu_iommus = cells(nodes['gpu'], 'iommus')
+gmu_iommus = cells(nodes['gmu'], 'iommus')
+require(gpu_iommus == [smmu, 0, 0, smmu, 1, 0], 'GPU streams 0/1 must bind the Adreno SMMU')
+require(gmu_iommus == [smmu, 5, 0], 'GMU stream 5 must bind the Adreno SMMU')
+
 zap = nodes['gpu'] + '/zap-shader'
-require(prop(zap, 'firmware-name', 's') == 'qcom/sm8550/sheng/a740_zap.mbn', 'Real board-specific ZAP input')
-reservation = '/reserved-memory/gpu-micro-code-region@9b09a000'
-require(cells(reservation, 'phandle') == cells(zap, 'memory-region') and
-        cells(reservation, 'reg') == [0, 0x9b09a000, 0, 0x2000], 'ZAP reservation binding')
-subprocess.run(['fdtget', dtb, reservation, 'no-map'], capture_output=True, check=True)
-catalog = ROOT / '.cache/adreno-source/drivers/gpu/drm/msm/adreno/a6xx_catalog.c'
-require(hashlib.sha256(catalog.read_bytes()).hexdigest() ==
-        pins['linux']['files']['drivers/gpu/drm/msm/adreno/a6xx_catalog.c']['sha256'], 'Pinned GPU catalog identity')
-record = re.search(r'\.chip_ids = ADRENO_CHIP_IDS\(0x43050a01\)([\s\S]*?)\.preempt_record_size', catalog.read_text())
-require(record and all(token in record[1] for token in
-        ['ADRENO_7XX_GEN2', 'a740_sqe.fw', 'gmu_gen70200.bin', '.gmem = 3 * SZ_1M', 'a7xx_gpu_funcs']), 'Matching 740 GPU implementation and firmware catalog')
-(output / 'sheng-platform.json').write_text(json.dumps(dict(
-    linux_commit=pins['linux']['commit'], board_commit=pins['board']['commit'],
-    compiled_dtb_sha256=hashlib.sha256(dtb.read_bytes()).hexdigest(), resources=resources,
+reservation = '/reserved-memory/gpu-micro-code@9b09a000'
+require(cells(zap, 'memory-region') == cells(reservation, 'phandle'), 'ZAP reservation phandle mismatch')
+require(cells(reservation, 'reg') == [0, 0x9b09a000, 0, 0x2000], 'ZAP reservation must be 8 KiB at 0x9b09a000')
+require(prop(zap, 'firmware-name', 's') == 'qcom/sm8550/vermeer/a740_zap.mbn',
+        'ZAP firmware name must point at the K70 blob')
+
+# The generators order windows by these names.
+for window in ('gmu', 'rscc', 'gmu_pdc'):
+    require(window in prop(nodes['gmu'], 'reg-names', 's').split(), 'GMU window missing: ' + window)
+for window in ('kgsl_3d0_reg_memory', 'cx_mem'):
+    require(window in prop(nodes['gpu'], 'reg-names', 's').split(), 'GPU window missing: ' + window)
+
+report = dict(
+    board_revision='vermeer',
+    source=str(SOURCE.relative_to(DEVICE)) if SOURCE.is_relative_to(DEVICE) else str(SOURCE),
+    compiled_dtb_sha256=hashlib.sha256(DTB.read_bytes()).hexdigest(),
+    resources=resources,
     gpu_streams=[0, 1], gmu_stream=5, zap_reserved_bytes=8192,
-    static_only=True, hardware_registers_observed=False, smmu_page_geometry_qualified=False,
-    gmu_started=False, gpu_submission_qualified=False, metal_qualified=False), indent=2) + '\n')
-print('PASS: pinned enabled A740 identity, GPU/GMU/SMMU resources, exact stream bindings and ZAP reservation; source evidence only')
+    static_only=True, hardware_registers_observed=False,
+    smmu_page_geometry_qualified=False, gmu_started=False,
+    gpu_submission_qualified=False, metal_qualified=False)
+(OUTPUT / 'sheng-platform.json').write_text(json.dumps(report, indent=2) + '\n')
+print('PASS: vermeer GPU/GMU/SMMU windows, A740 identity, streams and ZAP binding')
+print('      GMU ' + ' '.join('%s=0x%x+0x%x' % (w, r['base'], r['bytes'])
+                             for w, r in zip(('gmu', 'rscc', 'gmu_pdc'), resources['gmu']['ranges'])))

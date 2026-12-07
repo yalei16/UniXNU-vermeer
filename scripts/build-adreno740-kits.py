@@ -56,19 +56,22 @@ for source in sources:
     if result.returncode:
         sys.exit(str(source) + ':\n' + result.stderr[-2500:])
     objects.append(obj)
-# GMU and SQE firmware as strong definitions over NativeAdrenoFirmwareDefaults.cpp's weak empty ones. The bytes come
-# from the ignored local copies and must match the pins in scripts/data/adreno-inputs.json; nothing here enters Git.
-import hashlib
-pins = json.loads((ROOT / 'scripts/data/adreno-inputs.json').read_text())['firmware']['files']
-local = ROOT / '.cache/firmware/sheng-gpu'
-embedded = [('_native_adreno_firmware_image', 'qcom/gmu_gen70200.bin'),
-            ('_native_adreno_sqe_firmware_image', 'qcom/a740_sqe.fw'),
-            ('_native_adreno_zap_image', 'qcom/sm8550/sheng/a740_zap.mbn')]
+# GMU and SQE firmware as strong definitions over NativeAdrenoFirmwareDefaults.cpp's weak empty ones.
+# The K70 blobs live in the device repository (firmware/gpu), not in .cache: this board has its
+# own SQE revision and a ZAP reassembled from the vendor split files, and no public firmware
+# repository pins them. The manifest is the pin.
+import os
+DEVICE = Path(os.environ['UNIXNU_DEVICE']) if os.environ.get('UNIXNU_DEVICE') else (ROOT / 'kits/sheng').resolve().parents[1]
+local = DEVICE / 'firmware' / 'gpu'
+manifest = json.loads((local / 'manifest.json').read_text())
+embedded = [('_native_adreno_firmware_image', 'gmu_gen70200.bin'),
+            ('_native_adreno_sqe_firmware_image', 'a740_sqe.fw'),
+            ('_native_adreno_zap_image', 'a740_zap.mbn')]
 assembly = ['.section __DATA_CONST,__const']
 for label, key in embedded:
     path = local / key
     blob = path.read_bytes() if path.is_file() else b''
-    if len(blob) != pins[key]['bytes'] or hashlib.sha256(blob).hexdigest() != pins[key]['sha256']:
+    if len(blob) != manifest[key]['bytes'] or hashlib.sha256(blob).hexdigest() != manifest[key]['sha256']:
         sys.exit('firmware %s is missing or does not match its pin' % key)
     assembly += ['.p2align 12', '.globl ' + label, label + ':', '.incbin ' + json.dumps(str(path)), label + '_end:',
                  '.p2align 3', '.globl ' + label + '_size', label + '_size:', '.quad ' + label + '_end-' + label]

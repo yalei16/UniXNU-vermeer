@@ -93,17 +93,91 @@
 &gpu {
     reg = <0 0x3d00000 0 0x40000>, <0 0x3d9e000 0 0x1000>, <0 0x3d61000 0 0x800>;
     reg-names = "kgsl_3d0_reg_memory", "cx_mem", "cx_dbgc";
+    operating-points-v2 = <&gpu_opp_table>;
     status = "okay";
     zap-shader {
         memory-region = <&gpu_micro_code_region>;
         firmware-name = "qcom/sm8550/vermeer/a740_zap.mbn";
+    };
+
+    // Frequencies, ARC levels and ACD words are the K70 vendor table
+    // (qcom,gpu-pwrlevels-0) and match the SM8550 mainline OPP table.
+    // The 719 MHz bin is left out: mainline marks the top bin unqualified
+    // for A740 speedbin and the driver must not vote a level it cannot
+    // guarantee. Levels are RPMH_REGULATOR_LEVEL_* numeric values.
+    gpu_opp_table: opp-table {
+        compatible = "operating-points-v2";
+
+        opp-680000000 {
+            opp-hz = /bits/ 64 <680000000>;
+            opp-level = <192>;            /* SVS_L1 */
+            opp-peak-kBps = <16500000>;
+            qcom,opp-acd-level = <0x882e5ffd>;
+        };
+        opp-615000000 {
+            opp-hz = /bits/ 64 <615000000>;
+            opp-level = <144>;            /* SVS_L0 */
+            opp-peak-kBps = <12449218>;
+            qcom,opp-acd-level = <0xa82f5ffd>;
+        };
+        opp-550000000 {
+            opp-hz = /bits/ 64 <550000000>;
+            opp-level = <128>;            /* SVS */
+            opp-peak-kBps = <10687500>;
+            qcom,opp-acd-level = <0xe0285ffd>;
+        };
+        opp-475000000 {
+            opp-hz = /bits/ 64 <475000000>;
+            opp-level = <80>;             /* LOW_SVS_L1 */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xe0285ffd>;
+        };
+        opp-401000000 {
+            opp-hz = /bits/ 64 <401000000>;
+            opp-level = <64>;             /* LOW_SVS */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xc02a5ffd>;
+        };
+        opp-348000000 {
+            opp-hz = /bits/ 64 <348000000>;
+            opp-level = <60>;             /* LOW_SVS_D0 */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xe02b5ffd>;
+        };
+        opp-295000000 {
+            opp-hz = /bits/ 64 <295000000>;
+            opp-level = <56>;             /* LOW_SVS_D1 */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xe02d5ffd>;
+        };
+        opp-220000000 {
+            opp-hz = /bits/ 64 <220000000>;
+            opp-level = <52>;             /* LOW_SVS_D2 */
+            opp-peak-kBps = <2136718>;
+            qcom,opp-acd-level = <0xc02f5ffd>;
+        };
     };
 };
 
 &gmu {
     reg = <0 0x3d68000 0 0x37000>, <0 0x3d40000 0 0x10000>, <0 0xb280000 0 0x10000>;
     reg-names = "gmu", "rscc", "gmu_pdc";
+    operating-points-v2 = <&gmu_opp_table>;
     status = "okay";
+
+    // K70 vendor qcom,gmu-freq-table: (220.2 MHz, LOW_SVS), (550 MHz, SVS).
+    gmu_opp_table: opp-table {
+        compatible = "operating-points-v2";
+
+        opp-550000000 {
+            opp-hz = /bits/ 64 <550000000>;
+            opp-level = <128>;            /* SVS */
+        };
+        opp-220000000 {
+            opp-hz = /bits/ 64 <220000000>;
+            opp-level = <64>;             /* LOW_SVS */
+        };
+    };
 };
 
 &gpu_smmu { status = "okay"; };
