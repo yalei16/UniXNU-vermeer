@@ -46,3 +46,8 @@ firmware/wcn7850/*.bin
 *.key
 .env
 local.toml
+
+# Device firmware this port pins and carries (GPU blobs + stock ABL device tree).
+!firmware/dtb/vermeer.dtb
+!firmware/gpu/*.mbn
+!firmware/gpu/*.fw
