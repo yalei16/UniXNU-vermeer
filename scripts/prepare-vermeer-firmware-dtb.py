@@ -27,6 +27,20 @@ def main() -> int:
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
     print(f"vermeer boot device tree: {destination} ({destination.stat().st_size} bytes)")
+
+    # Board firmware that the shared sheng glue still embeds (the display
+    # archive carries the Wn8030 keyboard image even on a phone). Keep the
+    # committed copies under .cache/firmware, where the builders look.
+    for name in ("nanosic", "novatek"):
+        directory = device / "firmware" / name
+        if not directory.is_dir():
+            continue
+        target = device / ".cache" / "firmware" / name
+        target.mkdir(parents=True, exist_ok=True)
+        for item in directory.iterdir():
+            if item.is_file():
+                shutil.copyfile(item, target / item.name)
+        print(f"staged firmware: {directory} -> {target}")
     return 0
 
 

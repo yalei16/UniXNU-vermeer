@@ -51,3 +51,5 @@ local.toml
 !firmware/dtb/vermeer.dtb
 !firmware/gpu/*.mbn
 !firmware/gpu/*.fw
+
+!firmware/nanosic/*.bin
