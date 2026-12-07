@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
 #include "ShengBattmgr.h"
 
+/* GpuPowerProbe (C++) reads this counter; the display archive does not export
+ * it on this build. A C definition guarantees the link symbol; the C++ side
+ * keeps a weak definition so a real one can override both. */
+volatile unsigned long long native_legacy_last_display_wait;
+
 /* Battery properties as this board's firmware numbers them (one more after charge control limit max than the common list): status 0,
  * health 1, present 2, charge type 3, capacity 4 (hundredths of a percent), SOH 5, OCV 6, voltage now 7 (uV), voltage max 8, current
  * now 9 (uA), thermal level 10, its max 11, charge current 12 (uA), temperature 13 (hundredths of a degree), technology 14, charge
