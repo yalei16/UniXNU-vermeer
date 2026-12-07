@@ -153,6 +153,11 @@ struct NativeAdrenoGmuContextReport native_gpu_gmu_context;
 volatile uint32_t native_gpu_power_stage;
 }
 
+// The display archive does not export this counter in this build. Keep a
+// weak, external definition here so the reference inside the anonymous
+// namespace resolves, while a strong definition still wins.
+extern "C" __attribute__((weak)) volatile uint64_t native_legacy_last_display_wait;
+
 namespace {
 unsigned mode() {
     static unsigned cached = ~0u;
@@ -1840,9 +1845,7 @@ constexpr uint32_t kGpuMHz[9] = {0, 220, 295, 348, 401, 475, 550, 615, 680};
 constexpr unsigned kGpuTop = 8;
 constexpr unsigned kGpuSpanMax = 8;   // `gpu-dcvs-span` at most
 constexpr unsigned kGpuKeep = 16;     // windows whose busiest span decides a step down
-// The display archive does not export this counter in this build. A weak
-// definition keeps the probe linkable and still lets a strong definition win.
-extern "C" __attribute__((weak)) volatile uint64_t native_legacy_last_display_wait;
+// The definition is at global scope above; this is the use site.
 extern "C" {
 // [0] 1 running, [1] level now, [2] changes, [3] failed votes, [4] busy % over the last 10 s, [5..12] % of those 10 s at levels 1..8,
 // [13] touch boosts, [14] wake boosts
