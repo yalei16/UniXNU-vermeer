@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Redmi K70 (vermeer, SM8550) board device tree for the UniXNU ADT.
+//
+// Values come from the stock ABL device tree (firmware/dtb/vermeer.dtb,
+// HyperOS OS3.0.307.0.WNKCNXM, 808716 bytes, sha256 b983bc0d...), the stock
+// uefiplat.cfg, and the on-device Linux tree used by this repository's
+// earlier Kali work (panel n11_42_02_0a, msm.vermeer_dsi_scale=100).
+//
+// This file only describes what XNU/UniXNU needs. It is NOT the boot-image
+// device tree: the boot image carries the stock ABL blob (prepare-vermeer-
+// firmware-dtb.py), because ABL keeps scanning out the splash from it.
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+/ {
+    model = "Redmi K70";
+    compatible = "xiaomi,vermeer", "qcom,sm8550";
+
+    // FastConnect 7800 (WCN7850): same radio as the Pad 6S Pro.
+    // WifiProbe fills local-mac-address at runtime.
+    wlan {
+        compatible = "qcom,wcn7850";
+        unixnu,adt-name = "wlan";
+        status = "okay";
+    };
+
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        transport-speed = <3200000>;
+        status = "okay";
+    };
+
+    // 16 GiB part, but DarwinBoot can only adopt one contiguous range and the
+    // low bank is fragmented by the modem/DSP carveouts below 4 GiB. The
+    // community K70 port measured that a 2 GiB declaration is what the
+    // boot page tables and [payload.adt] owned_memory_size (256 MiB) agree
+    // with; a larger ADT range moved the kernel to a high bank and faulted
+    // in arm_vm_init. Raise both together, never one alone.
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0x80000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        // ABL leaves the panel scanning out of this buffer. Without this node
+        // the firmware's display reservation is cleared and the panel goes
+        // black even though GOP is published.
+        splash_region: framebuffer@b8000000 {
+            label = "cont_splash_region";
+            reg = <0 0xb8000000 0 0x2b00000>;
+            no-map;
+        };
+        // ZAP micro-code reservation, same address as the stock tree.
+        gpu_micro_code_region: gpu-micro-code@9b09a000 {
+            reg = <0 0x9b09a000 0 0x2000>;
+            no-map;
+        };
+    };
+};
+
+// Stock topology: cpu0-2 A510 (E), cpu3-4 A715, cpu5-6 A710, cpu7 X3 (P).
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "P"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };
+
+// UFS controller and PHY are at the standard SM8550 addresses
+// (ufshc@1d84000, ufsphy@1d80000). The K70's part is SK hynix, not Samsung.
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };
+
+// GPU/GMU/SMMU: same Adreno 740 as the Pad 6S Pro, but the stock vermeer
+// windows differ from the shared dtsi:
+//   gpu cx_misc  0x3d9e000 (shared dtsi calls it cx_mem, same address)
+//   gmu          0x3d68000 + 0x37000 (shared dtsi: 0x3d6a000 + 0x35000)
+//   RSC/AO block 0x3d40000 (shared dtsi rscc: 0x3d50000)
+//   gmu_pdc      0xb280000 (same)
+// The window names are kept as gmu/rscc/gmu_pdc so the A740 input generator
+// (prepare-vermeer-gmu.py) can reuse the sheng/SoC register source. Whether
+// 0x3d40000 has the RSC registers at offset 0 is the first thing to check on
+// hardware; if the GMU does not boot, compare against the vendor name
+// gmu_ao_blk_dec0 before touching anything else.
+&gpu {
+    reg = <0 0x3d00000 0 0x40000>, <0 0x3d9e000 0 0x1000>, <0 0x3d61000 0 0x800>;
+    reg-names = "kgsl_3d0_reg_memory", "cx_mem", "cx_dbgc";
+    status = "okay";
+    zap-shader {
+        memory-region = <&gpu_micro_code_region>;
+        firmware-name = "qcom/sm8550/vermeer/a740_zap.mbn";
+    };
+};
+
+&gmu {
+    reg = <0 0x3d68000 0 0x37000>, <0 0x3d40000 0 0x10000>, <0 0xb280000 0 0x10000>;
+    reg-names = "gmu", "rscc", "gmu_pdc";
+    status = "okay";
+};
+
+&gpu_smmu { status = "okay"; };
