@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   userdata:
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +33,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: tools
+        run: |
+          brew install blacktop/tap/ipsw
+          for t in aea hdiutil python3; do
+            command -v "$t" >/dev/null || { echo "missing $t"; exit 1; }
+          done
 
       - name: fetch modules
         working-directory: device
