@@ -1,0 +1,67 @@
+﻿name: userdata
+
+# Builds the macOS root image (OS + SystemOS windows) for the `userdata`
+# partition, converts it to an Android sparse image, and uploads it.
+# Runs on Linux: the udif decoder is portable and no Xcode is needed.
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "OS profile"
+        type: choice
+        options: ["macos-27"]
+        default: "macos-27"
+
+permissions:
+  contents: read
+
+jobs:
+  userdata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 47657585ad2b357de7d544e7bd94057d0cef6c13
+          path: UniXNU
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: fetch modules
+        working-directory: device
+        run: python3 ../UniXNU/unixnu fetch -D .
+
+      - name: build userdata image
+        working-directory: device
+        run: python3 ../UniXNU/unixnu userdata -D . --os "${{ inputs.os }}"
+
+      - name: convert to Android sparse
+        working-directory: device
+        run: |
+          img=$(find ../UniXNU/out/vermeer -path '*/userdata/userdata-root.img' | head -1)
+          test -n "$img"
+          ls -lh "$img"
+          out="${img%.img}.simg"
+          python3 scripts/make-sparse-root-image.py "$img" "$out"
+          ls -lh "$out"
+          size=$(stat -c%s "$out")
+          echo "sparse_bytes=$size" >> "$GITHUB_ENV"
+          if [ "$size" -gt 9000000000 ]; then
+            split -b 1900M -d "$out" "$out.part."
+            rm -f "$out"
+          fi
+          find ../UniXNU/out/vermeer -path '*/userdata/*.simg*' -ls
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-${{ inputs.os }}
+          retention-days: 3
+          if-no-files-found: error
+          path: UniXNU/out/vermeer/*/*/userdata/*.simg*
