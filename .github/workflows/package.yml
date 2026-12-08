@@ -79,6 +79,18 @@ jobs:
           path: uefi-vermeer
           key: uefi-vermeer-dba0e5fb-v1
 
+      - name: K70 DRAM size patch
+        run: |
+          # The pinned fork still carries the sheng second-bank size (0x3B300000).
+          # vermeer's ADT ends that bank at 0x880000000 + 0x38700000; the extra
+          # 0x42C0000 is unbacked, and UEFI put page tables there (abort on walk).
+          f=uefi-vermeer/Platforms/Xiaomi/vermeerPkg/Library/MemoryMapLib/MemoryMapLib.c
+          python3 - "$f" <<'EOF'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1]); s = p.read_text()
+          assert '0x880000000, 0x3B300000' in s, 'memory map already patched?'
+          p.write_text(s.replace('0x880000000, 0x3B300000', '0x880000000, 0x38700000'))
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
@@ -194,18 +206,6 @@ jobs:
               exit 1
             fi
           fi
-
-      - name: vendor_boot and kernel-only boot
-        working-directory: device
-        run: |
-          set -euo pipefail
-          out=$(ls -d ../UniXNU/out/vermeer/*/* | head -1)
-          gunzip -kf firmware/vendor_boot_stock.img.gz
-          python3 ../UniXNU/unixnu vendor_boot -D . --stock firmware/vendor_boot_stock.img \
-            --ramdisk "$out/payload/payload.img" -o "$out/vendor_boot/vendor_boot.img"
-          python3 ../UniXNU/unixnu bootimg -D . --os "${{ inputs.os }}" --uefi ../uefi-vermeer \
-            --ramdisk none -o "$out/boot/boot.img"
-          ls -lh "$out/vendor_boot/vendor_boot.img" "$out/boot/boot.img"
 
       - name: save kernel object cache
         if: always() && hashFiles('UniXNU/out/vermeer/*/*/tree/build/xnu/**') != ''
