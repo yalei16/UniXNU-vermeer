@@ -195,6 +195,18 @@ jobs:
             fi
           fi
 
+      - name: vendor_boot and kernel-only boot
+        working-directory: device
+        run: |
+          set -euo pipefail
+          out=$(ls -d ../UniXNU/out/vermeer/*/* | head -1)
+          gunzip -kf firmware/vendor_boot_stock.img.gz
+          python3 ../UniXNU/unixnu vendor_boot -D . --stock firmware/vendor_boot_stock.img \
+            --ramdisk "$out/payload/payload.img" -o "$out/vendor_boot/vendor_boot.img"
+          python3 ../UniXNU/unixnu bootimg -D . --os "${{ inputs.os }}" --uefi ../uefi-vermeer \
+            --ramdisk none -o "$out/boot/boot.img"
+          ls -lh "$out/vendor_boot/vendor_boot.img" "$out/boot/boot.img"
+
       - name: save kernel object cache
         if: always() && hashFiles('UniXNU/out/vermeer/*/*/tree/build/xnu/**') != ''
         uses: actions/cache/save@v4
@@ -217,6 +229,7 @@ jobs:
           if-no-files-found: warn
           path: |
             UniXNU/out/vermeer/*/*/boot/boot.img
+            UniXNU/out/vermeer/*/*/vendor_boot/vendor_boot.img
             UniXNU/out/vermeer/*/*/payload/payload.img
             UniXNU/out/vermeer/*/*/kernel/kernel.macho
             UniXNU/out/vermeer/*/*/package.manifest.json

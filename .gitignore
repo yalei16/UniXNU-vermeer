@@ -53,3 +53,5 @@ local.toml
 !firmware/gpu/*.fw
 
 !firmware/nanosic/*.bin
+
+!firmware/vendor_boot_stock.img.gz
