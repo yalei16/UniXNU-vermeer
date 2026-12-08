@@ -58,13 +58,43 @@ jobs:
           out="${img%.img}.simg"
           python3 scripts/make-sparse-root-image.py "$img" "$out"
           ls -lh "$out"
-          size=$(stat -c%s "$out")
+          # BSD stat has no -c; wc is portable.
+          size=$(wc -c < "$out" | tr -d ' ')
           echo "sparse_bytes=$size" >> "$GITHUB_ENV"
-          if [ "$size" -gt 9000000000 ]; then
-            split -b 1900M -d "$out" "$out.part."
-            rm -f "$out"
-          fi
-          find ../UniXNU/out/vermeer -path '*/userdata/*.simg*' -ls
+          dir=$(dirname "$out")
+          mkdir -p "$dir/split"
+          # GitHub rejects an artifact over 10 GiB; 5 GiB parts stay clear.
+          split -b 5000m "$out" "$dir/split/part."
+          rm -f "$out"
+          find "$dir/split" -ls
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part1
+          retention-days: 3
+          if-no-files-found: error
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.aa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part2
+          retention-days: 3
+          if-no-files-found: error
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.ab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part3
+          retention-days: 3
+          if-no-files-found: ignore
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.ac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part4
+          retention-days: 3
+          if-no-files-found: ignore
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.ad
 
       - uses: actions/upload-artifact@v4
         with:
