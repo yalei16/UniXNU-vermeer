@@ -13,7 +13,7 @@ Run on hardware.
 
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -551,8 +551,18 @@
+@@ -551,8 +551,17 @@
  static void
  arm64_implementation_specific_error(arm_saved_state_t *state, uint64_t esr, vm_offset_t far)
  {
