@@ -5,22 +5,31 @@ secure world keeps) panicked with a fixed text. The panic now carries
 the ESR, the FAR, the faulting PC and the LR, so the board log names the
 access that was refused and the code that made it.
 
+The saved-state accessors (get_saved_state_pc/lr, as package/BootFaultProbe.c
+uses them) come from <arm/arm_saved_state.h> and sleh.c does not include it;
+the guard keeps the file building on a tree without that header.
+
 Run on hardware.
 
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -551,8 +551,12 @@
+@@ -551,8 +551,18 @@
  static void
  arm64_implementation_specific_error(arm_saved_state_t *state, uint64_t esr, vm_offset_t far)
  {
 -#pragma unused (state, esr, far)
 -	panic_plain("Unhandled implementation specific error\n");
++#if __has_include(<arm/arm_saved_state.h>)
++#include <arm/arm_saved_state.h>
++	unsigned long long pc = (unsigned long long)get_saved_state_pc(state);
++	unsigned long long lr = (unsigned long long)get_saved_state_lr(state);
++#else
++	unsigned long long pc = 0, lr = 0;
++#endif
 +#pragma unused (state)
 +	/* The syndrome and the address name the access the system refused (an external abort: memory another owner keeps). */
 +	panic_plain("Unhandled implementation specific error: esr 0x%llx far 0x%llx pc 0x%llx lr 0x%llx\n",
-+	    (unsigned long long)esr, (unsigned long long)far,
-+	    (unsigned long long)arm_saved_state_get_pc(state),
-+	    (unsigned long long)arm_saved_state_get_lr(state));
++	    (unsigned long long)esr, (unsigned long long)far, pc, lr);
  }
  
  #if CONFIG_KERNEL_INTEGRITY
