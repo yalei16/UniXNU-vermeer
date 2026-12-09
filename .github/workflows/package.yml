@@ -229,11 +229,23 @@ jobs:
           if-no-files-found: warn
           path: |
             UniXNU/out/vermeer/*/*/boot/boot.img
-            UniXNU/out/vermeer/*/*/vendor_boot/vendor_boot.img
             UniXNU/out/vermeer/*/*/payload/payload.img
             UniXNU/out/vermeer/*/*/kernel/kernel.macho
             UniXNU/out/vermeer/*/*/package.manifest.json
             UniXNU/out/vermeer/*/*/runtime/data.dbr
+
+      - name: kernel symbols
+        # The shipped kernel.macho is stripped, so a panic backtrace prints bare
+        # addresses. Keep the unstripped image and the link map for symbolizing.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-symbols-${{ inputs.os }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            UniXNU/out/vermeer/*/*/tree/build/xnu/ios-obj/*/mach.*
+            UniXNU/out/vermeer/*/*/tree/build/xnu/ios-obj/*/*.map
 
       - name: build log
         if: always()
