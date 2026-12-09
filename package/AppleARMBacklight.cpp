@@ -473,7 +473,12 @@ public:
             engine[i].written = -1;
             if (!engine[i].usable) native_backlight_stats[3 + i] = -1;
         }
-        if (!engine[0].usable && !engine[1].usable) return false;
+        if (!engine[0].usable && !engine[1].usable) {
+            // No brightness hardware (vermeer: no KTZ8866): publish anyway so the display path and CoreBrightness proceed,
+            // with the level the boot loader left on the panel and every later write dropped.
+            publishFirst();
+            return true;
+        }
         gInbox = inbox;
         native_backlight_stats[0] = 2;
         loop->runAction(&ShengBacklight::begin, this);
@@ -544,18 +549,25 @@ extern "C" void sheng_backlight_lid(bool closed) {
 // Called by BacklightProbe.cpp once this file's classes are registered (its static initializer runs between preModLoad and postModLoad).
 // The service starts with the engines' level reads in flight and publishes itself when they are answered.
 extern "C" void sheng_backlight_start(void) {
-    if (!mapWindow(gGcc, kGcc, 0x60000) || !mapWindow(gSe[0], kSeA, 0x4000) || !mapWindow(gSe[1], kSeB, 0x4000)) {fail(1, -12); return;}
-    native_backlight_stats[0] = 1;
-    wr(gGcc.va, kGccVote, rd(gGcc.va, kGccVote) | kVoteBits);
-    for (uint32_t halt : kHalt) {
-        // The AHB branches run under hardware clock gating (HW_CTL, bit 1 of the branch register): their CLK_OFF bit says off while the
-        // bus is idle, so, as clk-branch.c does in that mode, they are not waited for (int-231 failed here on wrap 1 s_ahb, 0x23280).
-        if (rd(gGcc.va, halt) & (1u << 1)) continue;
-        unsigned us = 0;
-        while ((rd(gGcc.va, halt) & (1u << 31)) && us < 200) {IODelay(1); ++us;}
-        if (us == 200) {fail(2, (int)halt); return;}
+    // backlight=2 is vermeer: the board has no KTZ8866 and no GENI backlight engines, so the service is published without
+    // touching the GCC vote or the SE windows (the first QUP access aborts on hardware that never powered them).
+    unsigned mode = 0;
+    PE_parse_boot_argn("backlight", &mode, sizeof mode);
+    const bool hardware = mode != 2;
+    if (hardware) {
+        if (!mapWindow(gGcc, kGcc, 0x60000) || !mapWindow(gSe[0], kSeA, 0x4000) || !mapWindow(gSe[1], kSeB, 0x4000)) {fail(1, -12); return;}
+        native_backlight_stats[0] = 1;
+        wr(gGcc.va, kGccVote, rd(gGcc.va, kGccVote) | kVoteBits);
+        for (uint32_t halt : kHalt) {
+            // The AHB branches run under hardware clock gating (HW_CTL, bit 1 of the branch register): their CLK_OFF bit says off while the
+            // bus is idle, so, as clk-branch.c does in that mode, they are not waited for (int-231 failed here on wrap 1 s_ahb, 0x23280).
+            if (rd(gGcc.va, halt) & (1u << 1)) continue;
+            unsigned us = 0;
+            while ((rd(gGcc.va, halt) & (1u << 31)) && us < 200) {IODelay(1); ++us;}
+            if (us == 200) {fail(2, (int)halt); return;}
+        }
     }
-    const bool usable[2] = {true, true};
+    const bool usable[2] = {hardware, hardware};
     ShengBacklight *backlight = OSTypeAlloc(ShengBacklight);
     if (!backlight || !backlight->init() || !backlight->attach(IOService::getPlatform()) || !backlight->startBacklight(usable)) {
         if (backlight) backlight->release();
