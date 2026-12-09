@@ -1,0 +1,62 @@
+"""Add IOLog checkpoints to NativeRamBlock's Data path (native_ram_block, UniXNU).
+
+Run before the kernel build:
+    python3 patches/nrb-steps.py UniXNU/drivers/RamBlock/NativeRamBlock.cpp
+
+Every insertion is anchored on an exact source line and fails loudly if the
+line moved, so a silently unpatched tree cannot be mistaken for a clean boot.
+The checkpoints only log; they do not change behaviour.
+"""
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+
+
+def insert_before(anchor, addition):
+    global text
+    if text.count(anchor) != 1:
+        raise SystemExit(f'anchor not unique ({text.count(anchor)}): {anchor!r}')
+    text = text.replace(anchor, addition + anchor)
+
+
+def insert_after(anchor, addition):
+    global text
+    if text.count(anchor) != 1:
+        raise SystemExit(f'anchor not unique ({text.count(anchor)}): {anchor!r}')
+    text = text.replace(anchor, anchor + addition)
+
+
+insert_after('    storeAttached = true;\n',
+             '    IOLog("nrb: attachStore enter\\n");\n')
+insert_before('      native_data_persist_gpt = native_ufs_store_gpt_check();',
+              '      IOLog("nrb: gpt check enter\\n");\n')
+insert_after('      native_data_persist_gpt = native_ufs_store_gpt_check();\n',
+             '      IOLog("nrb: gpt=%x\\n", native_data_persist_gpt);\n')
+insert_before('      if (!native_ufs_store_open(persist::windowBlocks(pages), &first, &why)) {',
+              '      IOLog("nrb: store open enter blocks=%llu\\n", (unsigned long long)persist::windowBlocks(pages));\n')
+insert_before('        native_data_persist_first_lba = first;',
+              '        IOLog("nrb: store open ok first=%llx\\n", (unsigned long long)first);\n')
+insert_before('        StoreOps ops;',
+              '        IOLog("nrb: overlay open enter\\n");\n')
+insert_after('        native_data_persist_header = static_cast<uint32_t>(overlay.header);\n',
+             '        IOLog("nrb: overlay open result=%d header=%u\\n", (int)result, native_data_persist_header);\n')
+insert_after('  IOLockLock(gate);\n  const uint64_t gated = mach_absolute_time();\n',
+             '  {\n'
+             '    static volatile uint32_t nrbIoCount = 0;\n'
+             '    if (__atomic_fetch_add(&nrbIoCount, 1, __ATOMIC_RELAXED) < 16)\n'
+             '      IOLog("nrb: io %s blk=%llu cnt=%llu direct=%d\\n", buffer->getDirection() == kIODirectionIn ? "read" : "write",\n'
+             '            (unsigned long long)block, (unsigned long long)count, (int)direct);\n'
+             '  }\n')
+insert_after('  *actual = 0;\n',
+             '  {\n'
+             '    static volatile uint32_t nrbDirectCount = 0;\n'
+             '    if (__atomic_fetch_add(&nrbDirectCount, 1, __ATOMIC_RELAXED) < 16)\n'
+             '      IOLog("nrb: direct %s off=%llu bytes=%llu\\n", write ? "write" : "read",\n'
+             '            (unsigned long long)offset, (unsigned long long)bytes);\n'
+             '  }\n')
+
+path.write_text(text)
+count = text.count('IOLog("nrb:')
+print(f'{path}: {count} checkpoints installed')

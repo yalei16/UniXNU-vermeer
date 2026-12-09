@@ -98,6 +98,10 @@ jobs:
             UniXNU/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/platform-error-name-address.patch
           head -3 UniXNU/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/platform-error-name-address.patch
 
+      - name: ramblock checkpoints
+        # IOLog around the Data store attach (attachStore) so the board log names the step that blocks.
+        run: python3 device/patches/nrb-steps.py UniXNU/drivers/RamBlock/NativeRamBlock.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
