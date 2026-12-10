@@ -57,6 +57,41 @@ insert_after('  *actual = 0;\n',
              '            (unsigned long long)offset, (unsigned long long)bytes);\n'
              '  }\n')
 
+# Who asks for the Data volume: the helper the kernel calls with the volume UUID.
+insert_before('  return selectVolumeSeed(uuid,device,path,size,base,bytes,digest);',
+              '  IOLog("nrb: volume_seed uuid=%.36s\\n", uuid ? uuid : "(null)");\n')
+insert_after('  return selectVolumeSeed(uuid,device,path,size,base,bytes,digest);\n',
+             '')
+text = text.replace(
+    '  IOLog("nrb: volume_seed uuid=%.36s\\n", uuid ? uuid : "(null)");\n'
+    '  return selectVolumeSeed(uuid,device,path,size,base,bytes,digest);\n',
+    '  IOLog("nrb: volume_seed uuid=%.36s\\n", uuid ? uuid : "(null)");\n'
+    '  {\n'
+    '    int nrbRet = selectVolumeSeed(uuid,device,path,size,base,bytes,digest);\n'
+    '    IOLog("nrb: volume_seed ret=%d device=%x path=%s\\n", nrbRet, (unsigned int)(device ? *device : 0), path ? path : "");\n'
+    '    return nrbRet;\n'
+    '  }\n')
+
+# Inside selectVolumeSeed: did the UUID match anything?
+insert_after('  if (!uuid || strlen(uuid) != 36 || !device || !path || size < 6) return 0;\n',
+             '  IOLog("nrb: selectVolumeSeed uuid=%.36s\\n", uuid);\n')
+insert_after('  OSIterator *iterator = ready ? IOService::getMatchingServices(matching) : nullptr;\n',
+             '  IOLog("nrb: volume matching ready=%d iterator=%d\\n", (int)ready, iterator != nullptr);\n')
+insert_after('    if (!media) continue;\n',
+             '    {OSString *nrbSeen = OSDynamicCast(OSString, media->getProperty("UUID"));\n'
+             '     IOLog("nrb: candidate uuid=%s\\n", nrbSeen ? nrbSeen->getCStringNoCopy() : "(none)");}\n')
+insert_before('      ram->attachStore();',
+              '      IOLog("nrb: attachStore call\\n");\n')
+
+# Request completion, so a request that never finishes is visible.
+insert_after('  IOReturn status = actual == bytes ? kIOReturnSuccess : noMemory ? kIOReturnNoMemory : kIOReturnIOError;\n',
+             '  {\n'
+             '    static volatile uint32_t nrbDoneCount = 0;\n'
+             '    if (__atomic_fetch_add(&nrbDoneCount, 1, __ATOMIC_RELAXED) < 32)\n'
+             '      IOLog("nrb: io done status=%d actual=%llu\\n", (int)status, (unsigned long long)actual);\n'
+             '  }\n')
+
+
 path.write_text(text)
 count = text.count('IOLog("nrb:')
 print(f'{path}: {count} checkpoints installed')
