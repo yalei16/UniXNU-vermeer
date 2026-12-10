@@ -241,6 +241,8 @@ jobs:
           python3 patches/verify-payload.py "$out/payload/payload.img" ../UniXNU ../UniXNU/out/feeds
 
       - name: images
+        # Uploaded even when the payload check complains: a gate bug must not cost a build.
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: images-${{ inputs.os }}

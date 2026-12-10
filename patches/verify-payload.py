@@ -48,7 +48,7 @@ def main():
         print(f'verify-payload: {payload} is the unpacked FAT ({len(fat)} bytes)')
 
     nonzero = sum(1 for byte in fat if byte)
-    print(f'verify-payload: {size} bytes decoded, {nonzero} nonzero')
+    print(f'verify-payload: {len(fat)} bytes checked, {nonzero} nonzero')
     problems = []
     if nonzero < MIN_NONZERO:
         problems.append(f'only {nonzero} nonzero bytes (files were not written)')
