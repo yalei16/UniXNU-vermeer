@@ -98,7 +98,7 @@ jobs:
 
       - name: ufs publish checkpoints
         # IOLog around the root-window publication wait (the SystemOS media lookup that never completes).
-        run: python3 device/patches/ufs-steps.py UniXNU/drivers/ShengUfs/NativeUfs.cpp
+        run: python3 device/patches/ufs-steps.py device/drivers/ShengUfs/NativeUfs.cpp
 
       - name: Homebrew cache
         uses: actions/cache/restore@v4
