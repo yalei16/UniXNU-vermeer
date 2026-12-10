@@ -175,6 +175,13 @@ jobs:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
           key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}
 
+      - name: ipsw cache
+        # The preflight fetches the IPSW every run (1.5 GiB with retries); it never changes for a profile.
+        uses: actions/cache@v4
+        with:
+          path: UniXNU/out/ipsw
+          key: ipsw-${{ inputs.os }}
+
       - name: package
         working-directory: device
         env:
