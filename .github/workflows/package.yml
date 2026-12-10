@@ -96,6 +96,10 @@ jobs:
         # IOLog around the Data store attach (attachStore) so the board log names the step that blocks.
         run: python3 device/patches/nrb-steps.py UniXNU/drivers/RamBlock/NativeRamBlock.cpp
 
+      - name: ufs publish checkpoints
+        # IOLog around the root-window publication wait (the SystemOS media lookup that never completes).
+        run: python3 device/patches/ufs-steps.py UniXNU/drivers/ShengUfs/NativeUfs.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
