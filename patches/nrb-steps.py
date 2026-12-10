@@ -42,7 +42,7 @@ insert_before('        StoreOps ops;',
               '        IOLog("nrb: overlay open enter\\n");\n')
 insert_after('        native_data_persist_header = static_cast<uint32_t>(overlay.header);\n',
              '        IOLog("nrb: overlay open result=%d header=%u\\n", (int)result, native_data_persist_header);\n')
-insert_after('  IOLockLock(gate);\n  const uint64_t gated = mach_absolute_time();\n',
+insert_before('  IOLockLock(gate);\n  const uint64_t gated = mach_absolute_time();\n',
              '  {\n'
              '    static volatile uint32_t nrbIoCount = 0;\n'
              '    if (__atomic_fetch_add(&nrbIoCount, 1, __ATOMIC_RELAXED) < 16)\n'

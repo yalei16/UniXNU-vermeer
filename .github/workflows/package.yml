@@ -91,12 +91,6 @@ jobs:
           assert '0x880000000, 0x3B300000' in s, 'memory map already patched?'
           p.write_text(s.replace('0x880000000, 0x3B300000', '0x880000000, 0x38700000'))
 
-      - name: panic state patch
-        # The pinned UniXNU profile patch records only esr/far; with pc/lr the board log names the faulting code.
-        run: |
-          cp device/patches/xnu-panic-pc.patch \
-            UniXNU/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/platform-error-name-address.patch
-          head -3 UniXNU/profiles/os/macos-27.3-26C5035r/patches/xnu-12377/platform-error-name-address.patch
 
       - name: ramblock checkpoints
         # IOLog around the Data store attach (attachStore) so the board log names the step that blocks.
