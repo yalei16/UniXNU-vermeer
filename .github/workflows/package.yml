@@ -177,7 +177,7 @@ jobs:
         id: seed-cache
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
-          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-${{ hashFiles('device/board.toml') }}
 
       - name: ipsw cache
         # The preflight fetches the IPSW every run (1.5 GiB with retries); it never changes for a profile.
@@ -235,7 +235,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
-          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-${{ hashFiles('device/board.toml') }}
 
       - name: verify payload
         # A payload whose FAT has the right directory but zeroed file data only shows on the phone; fail here instead.

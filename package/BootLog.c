@@ -2873,6 +2873,7 @@ static size_t diag_msg_lines(char *out, size_t at, size_t cap) {
 // buffer with its step (once per step, then every 30 s while it stays there), so a writer that never comes back still says where it
 // is: in the message stream the next round or the panic flush writes, and in the panic flush's own [boot_log] line.
 static volatile uint32_t round_watch_reports;
+static uint8_t round_watch_block[LogBlock];
 static void round_watch(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log_watch");
@@ -2887,6 +2888,20 @@ static void round_watch(void *arg, wait_result_t result) {
     if (where == reported && now - reported_at < 30 * f) continue;
     reported = where; reported_at = now;
     round_watch_reports = round_watch_reports + 1;
+    // A round that never comes back leaves the medium holding the last complete round, and its own report only reaches the
+    // kernel message buffer, which the dead writer never copies out. Write the step into the header block from here, so the
+    // medium itself names it: state 6 means the round watch wrote this header, tag holds the step.
+    struct boot_log_header *live = boot_log_live;
+    if (live && &native_ufs_log_write) {
+      struct boot_log_header w = *live;
+      w.state = 6;
+      w.uptime_s = (uint32_t)(now / f);
+      memset(w.tag, 0, sizeof w.tag);
+      strlcpy(w.tag, where ? where : "?", sizeof w.tag);
+      memset(round_watch_block, 0, sizeof round_watch_block);
+      memcpy(round_watch_block, &w, sizeof w);
+      if (native_ufs_log_write(0, 1, round_watch_block) && &native_ufs_log_sync) native_ufs_log_sync();
+    }
     printf("boot_log: round %u running %llus, in step '%s' for %llus\n", log_round_number, (unsigned long long)((now - began) / f), where,
            (unsigned long long)((now - log_where_began) / f));
   }
