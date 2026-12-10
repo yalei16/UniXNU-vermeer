@@ -28,19 +28,24 @@ def main():
         return 0
 
     data = payload.read_bytes()
-    magic, size, chunk, count = struct.unpack_from('<8sQII', data, 0)
-    if magic != b'UNXNFAT1' or not size or size % 4096:
-        raise SystemExit(f'{payload}: bad packed header {magic!r} size {size}')
-    fat = bytearray(size)
-    for index in range(count):
-        offset, length = struct.unpack_from('<II', data, 24 + index * 8)
-        with tempfile.TemporaryDirectory() as work:
-            packed = Path(work) / 'chunk.efi'
-            out = Path(work) / 'chunk.bin'
-            packed.write_bytes(data[offset:offset + length])
-            subprocess.run([str(tool), '-d', '--uefi', '-q', '-o', str(out), str(packed)], check=True)
-            decoded = out.read_bytes()
-        fat[index * chunk:index * chunk + len(decoded)] = decoded
+    if data[:8] == b'UNXNFAT1':
+        magic, size, chunk, count = struct.unpack_from('<8sQII', data, 0)
+        if not size or size % 4096:
+            raise SystemExit(f'{payload}: bad packed header size {size}')
+        fat = bytearray(size)
+        for index in range(count):
+            offset, length = struct.unpack_from('<II', data, 24 + index * 8)
+            with tempfile.TemporaryDirectory() as work:
+                packed = Path(work) / 'chunk.efi'
+                out = Path(work) / 'chunk.bin'
+                packed.write_bytes(data[offset:offset + length])
+                subprocess.run([str(tool), '-d', '--uefi', '-q', '-o', str(out), str(packed)], check=True)
+                decoded = out.read_bytes()
+            fat[index * chunk:index * chunk + len(decoded)] = decoded
+    else:
+        # unixnu leaves the raw FAT here and bootimg packs it; accept that form too.
+        fat = bytearray(data)
+        print(f'verify-payload: {payload} is the unpacked FAT ({len(fat)} bytes)')
 
     nonzero = sum(1 for byte in fat if byte)
     print(f'verify-payload: {size} bytes decoded, {nonzero} nonzero')
