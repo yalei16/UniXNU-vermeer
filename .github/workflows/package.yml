@@ -252,12 +252,11 @@ jobs:
           name: images-${{ inputs.os }}
           retention-days: 1
           if-no-files-found: warn
+          # Only the boot image: the payload and kernel are for the phone, and every extra file made the
+          # download (the slowest step of a local iteration) four times bigger.
           path: |
             UniXNU/out/vermeer/*/*/boot/boot.img
-            UniXNU/out/vermeer/*/*/payload/payload.img
-            UniXNU/out/vermeer/*/*/kernel/kernel.macho
             UniXNU/out/vermeer/*/*/package.manifest.json
-            UniXNU/out/vermeer/*/*/runtime/data.dbr
 
       - name: kernel symbols
         # The shipped kernel.macho is stripped, so a panic backtrace prints bare
