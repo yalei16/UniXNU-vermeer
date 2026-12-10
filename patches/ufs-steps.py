@@ -33,6 +33,9 @@ insert_after('      gRootDiagnostic.publicationWindow = index;\n'
              '      IOLog ("ufs: wait enter window=%u uuid=%.36s\\n", index, uuid);\n')
 insert_after('        ready = mediaWithUuidExists (uuid, device);\n',
              '        if (tick < 3) IOLog ("ufs: wait tick=%u ready=%d\\n", tick, (int)ready);\n')
+# Breadcrumb: the board log stops right after tick 1, so prove whether IOSleep returns at all.
+insert_after('        IOSleep (100);\n',
+             '        if (tick == 1) panic ("ufs: sleep returned at tick %u", tick);\n')
 
 # mediaWithUuidExists(): entry and exit, around the IOKit calls.
 insert_after('  bool found = false;\n'
