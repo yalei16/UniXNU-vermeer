@@ -3098,6 +3098,9 @@ static void writer(void *arg, wait_result_t result) {
   uint32_t rounds_slow = 0;
   boot_log_live = &h;
   boot_log_state = 2;
+  // Three squares as soon as the writer exists (~25 s): the screen bar otherwise starts only after the round watch's first 5 s
+  // sleep, which is past the point where this boot stops. Seeing them proves the firmware's framebuffer is still scanned out.
+  log_fb_square(0, 0xffffffffu); log_fb_square(1, 0xffffffffu); log_fb_square(2, 0xffffffffu);
   round_watch_start();
   uint64_t hci_committed = 0;
   uint32_t bluetooth_log = 0;
