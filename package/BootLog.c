@@ -2959,6 +2959,25 @@ static void round_watch(void *arg, wait_result_t result) {
            (unsigned long long)((now - log_where_began) / f));
   }
 }
+// An independent timer probe: a second thread marks the window's second-to-last block with a sequence number every 2 s. When the
+// writer's own 2 s sleep never returns, this says whether any timer still fires (the machine is alive) or none does.
+static void timer_probe(void *arg, wait_result_t result) {
+  (void)arg; (void)result;
+  thread_set_thread_name(current_thread(), "boot_log_timer");
+  static uint8_t block[LogBlock];
+  uint32_t seq = 0;
+  for (;;) {
+    IOSleep(2000);
+    if (!&native_ufs_log_write) continue;
+    struct {char magic[8]; uint64_t ticks; uint32_t seq, reserved;} m;
+    memcpy(m.magic, "SHTPRB01", 8);
+    m.ticks = log_ticks(); m.seq = ++seq; m.reserved = 0;
+    memset(block, 0, sizeof block);
+    memcpy(block, &m, sizeof m);
+    if (native_ufs_log_write(8190, 1, block) && &native_ufs_log_sync) native_ufs_log_sync();
+  }
+}
+
 static void round_watch_start(void) {
   thread_t thread;
   if (kernel_thread_start_priority(round_watch, NULL, BASEPRI_KERNEL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
@@ -3243,6 +3262,7 @@ static void writer(void *arg, wait_result_t result) {
     }
     log_round_began = 0;
     IOSleep(LogPeriodMs);
+    LOG_AT("woke");
   }
 }
 
@@ -3382,4 +3402,5 @@ void boot_log_tick(unsigned now) {
 #endif
   thread_t thread;
   if (kernel_thread_start_priority(writer, 0, BASEPRI_KERNEL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
+  if (kernel_thread_start_priority(timer_probe, 0, BASEPRI_KERNEL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
 }
