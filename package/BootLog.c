@@ -2959,22 +2959,15 @@ static void round_watch(void *arg, wait_result_t result) {
            (unsigned long long)((now - log_where_began) / f));
   }
 }
-// An independent timer probe: a second thread marks the window's second-to-last block with a sequence number every 2 s. When the
-// writer's own 2 s sleep never returns, this says whether any timer still fires (the machine is alive) or none does.
+// An independent timer probe: a second thread prints a short line every 500 ms. The video console shows it live, so the last line
+// on the screen dates the freeze, and it also enters the kernel message buffer. A writer that never wakes from its 2 s sleep leaves
+// this thread's lines as the answer: still printing, some timer fires and the machine is alive; stopped too, the machine stopped.
 static void timer_probe(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log_timer");
-  static uint8_t block[LogBlock];
-  uint32_t seq = 0;
-  for (;;) {
-    IOSleep(2000);
-    if (!&native_ufs_log_write) continue;
-    struct {char magic[8]; uint64_t ticks; uint32_t seq, reserved;} m;
-    memcpy(m.magic, "SHTPRB01", 8);
-    m.ticks = log_ticks(); m.seq = ++seq; m.reserved = 0;
-    memset(block, 0, sizeof block);
-    memcpy(block, &m, sizeof m);
-    if (native_ufs_log_write(8190, 1, block) && &native_ufs_log_sync) native_ufs_log_sync();
+  for (uint32_t seq = 1;; ++seq) {
+    IOSleep(500);
+    printf("unixnu timer %u\n", (unsigned)seq);
   }
 }
 
