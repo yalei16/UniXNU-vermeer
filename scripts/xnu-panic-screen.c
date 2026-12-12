@@ -235,25 +235,21 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
   }
   /* A framebuffer this screen cannot draw on must not cost the panic its text: the kernel on vermeer reports
    * v_depth 0, and parking here ate every panic before this. With h = 0 put() writes only into PANIC_TEXT, which
-   * PANIC_FLUSH then puts on the medium. */
-  const int screen = g.base != 0 && v->v_depth == 32;
-  if (!screen) {
-    g.base = 0;
-    g.rb   = 0;
-    g.w    = 0;
-    g.h    = 0;
+   * PANIC_FLUSH then puts on the medium. Only h has to go: every screen write is behind `y + line > h`. */
+  if (g.base == 0 || v->v_depth != 32) {
+    g.h = 0;
   }
 
   /* First panic wins: a marker in the last row's first two pixels means a panic already drew
    * the screen; a later panic (another thread or exception) must not overwrite it. */
-  volatile u64 *mark = screen ? (volatile u64 *)(g.base + (u64)(g.h - 1) * g.rb) : (volatile u64 *)0;   /* pixels 0xC0FFEE11, 0x5CEEDA7A */
+  volatile u64 *mark = (volatile u64 *)(g.base + (u64)(g.h - 1) * g.rb);   /* pixels 0xC0FFEE11, 0x5CEEDA7A */
   /* The framebuffer survives a warm reboot. Claim this boot's zeroed BSS
    * instead; reserve the last text byte so formatting cannot overwrite it. */
   if (PANIC_TEXT) {
     if (__atomic_exchange_n ((u8 *)PANIC_TEXT + PANIC_TEXT_BYTES - 1, 1, __ATOMIC_ACQ_REL)) {
       park ();
     }
-  } else if (mark && *mark == 0x5CEEDA7AC0FFEE11ul) {
+  } else if (*mark == 0x5CEEDA7AC0FFEE11ul) {
     park ();
   }
   g.x = 0;
@@ -293,7 +289,6 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
   /* Resolved from this candidate's symbols by the patcher, never fixed addresses.
    * Values are sampled at panic time and need not form an atomic VM snapshot. */
   (void)MAX_MEM;
-  hex (&g, "\npages=", *(volatile const u32 *)PAGE_TOTAL);
   hex (&g, "\nfree=", *(volatile const u32 *)PAGE_FREE);
   /* The raw argument slots are not dumped: the formatted message above already carries them (room for the PANIC_TEXT copy). */
   if (PANIC_TEXT) {
