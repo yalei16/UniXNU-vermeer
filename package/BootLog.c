@@ -3102,6 +3102,9 @@ static void writer(void *arg, wait_result_t result) {
       }
     }
     LOG_AT("ufs slot write");
+    // Split the round in two: this panic fires at the start of the second round, after the state collection that
+    // reads every driver. A writer that never comes back from here is stuck in the UFS writes below, not in compose.
+    if (h.rounds >= 1) panic("boot_log: round %u collected, slot write next", h.rounds + 1);
     // The used blocks and the one holding the terminating NUL; the slot's later blocks keep an older text behind that NUL.
     uint32_t slot_used = (uint32_t)(text / LogBlock + 1);
     if (slot_used > LogSlotBlocks) slot_used = LogSlotBlocks;

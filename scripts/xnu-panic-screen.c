@@ -233,10 +233,10 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
   if (fmt == 0) {
     park ();
   }
-  /* A framebuffer this screen cannot draw on must not cost the panic its text: the kernel on vermeer reports
-   * v_depth 0, and parking here ate every panic before this. With h = 0 put() writes only into PANIC_TEXT, which
-   * PANIC_FLUSH then puts on the medium. Only h has to go: every screen write is behind `y + line > h`. */
-  if (g.base == 0 || v->v_depth != 32) {
+  /* vermeer's kernel reports v_depth 0 even though the firmware set 32 bpp, and parking on that ate every panic
+   * before this. Draw whenever the firmware left a framebuffer; without one, h = 0 makes put() fill only
+   * PANIC_TEXT, which PANIC_FLUSH puts on the medium. */
+  if (g.base == 0) {
     g.h = 0;
   }
 
