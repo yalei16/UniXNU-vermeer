@@ -2959,15 +2959,23 @@ static void round_watch(void *arg, wait_result_t result) {
            (unsigned long long)((now - log_where_began) / f));
   }
 }
-// An independent timer probe: a second thread prints a short line every 500 ms. The video console shows it live, so the last line
-// on the screen dates the freeze, and it also enters the kernel message buffer. A writer that never wakes from its 2 s sleep leaves
-// this thread's lines as the answer: still printing, some timer fires and the machine is alive; stopped too, the machine stopped.
+// An independent timer probe. It prints a short line every 2 s and, 10 s in, resets the phone through PSCI with the bootloader
+// reason, which the bootloader answers by going straight to fastboot. So the return time answers the one question this boot has:
+// fastboot ~40 s after the reboot means a timer still fired 10 s after the writer's round, and the writer's own 2 s wakeup is
+// what is lost; the firmware watchdog's ~55 s means the machine itself stopped.
+#define PROBE_RESET_TICK 5        // 5 ticks of 2 s = 10 s after the writer started
 static void timer_probe(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log_timer");
   for (uint32_t seq = 1;; ++seq) {
-    IOSleep(500);
+    IOSleep(2000);
     printf("unixnu timer %u\n", (unsigned)seq);
+    if (seq == PROBE_RESET_TICK) {
+      char why[64] = "";
+      if (&boot_reset_bootloader) boot_reset_bootloader(why, sizeof why);
+      if (&boot_reset_plain) boot_reset_plain();
+      panic("unixnu timer: %u ticks, reset refused: %s", (unsigned)seq, why);
+    }
   }
 }
 
