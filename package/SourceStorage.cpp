@@ -337,7 +337,12 @@ extern "C" void native_source_storage_start(void)
               native_ufs_root_failure ? native_ufs_root_failure : "no reason recorded");
     printf("SourceStorage: UFS started through public IOStorageFamily interface\n");
     startup_mark("data-start");
-    start_data_disk(provider);
+    // The Data disk is the seed in /chosen/memory-map. It is skipped unless data-disk=1: this board stops within two seconds of
+    // starting it (every timer in the machine stops), and the reference vermeer record that reaches bsd_init has no Data disk.
+    // Turn it back on with data-disk=1 once the stop is fixed; macOS needs it for /System/Volumes/Data.
+    unsigned data_disk = 0;
+    if (PE_parse_boot_argn("data-disk", &data_disk, sizeof data_disk) && data_disk == 1)
+        start_data_disk(provider);
     // The UFS log area exists from here on; the writer only runs with log=1.
     startup_mark("log-start");
     boot_log_tick(0);
