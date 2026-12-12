@@ -707,19 +707,20 @@ static volatile uint32_t log_round_number;
 // The longest step of the round in progress (ticks, name), kept for the [log round] row.
 static uint64_t log_step_max;
 static const char *log_step_max_where = "";
-// A step breadcrumb on the medium: the writer's header block with state 7 and the step name in tag, synced at once. LOG_AT calls it,
-// so a round that never comes back leaves the last step it entered on the medium. The round watch cannot do this when the whole
-// machine stops, which is exactly what the step marks are for.
+// A step breadcrumb in the window's last block, which no slot uses: the round's own header write cannot overwrite it, so a freeze
+// anywhere leaves the last step it entered on the medium. The round watch cannot do that when the whole machine stops, which is
+// exactly what the step marks are for. 8191 is inside the window (8192 blocks) and after the 509 slots that end at 8177.
 static void log_step_mark(const char *step) {
-  struct boot_log_header *live = boot_log_live;
-  if (!live || !boot_log_panic_buffer || !&native_ufs_log_write) return;
-  struct boot_log_header w = *live;
-  w.state = 7;
-  memset(w.tag, 0, sizeof w.tag);
-  strlcpy(w.tag, step ? step : "?", sizeof w.tag);
-  memset(boot_log_panic_buffer, 0, LogBlock);
-  memcpy(boot_log_panic_buffer, &w, sizeof w);
-  if (native_ufs_log_write(0, 1, boot_log_panic_buffer) && &native_ufs_log_sync) native_ufs_log_sync();
+  static uint8_t block[LogBlock];
+  if (!boot_log_live || !&native_ufs_log_write) return;
+  struct {char magic[8]; uint64_t ticks; uint32_t round, reserved; char tag[32];} m;
+  memcpy(m.magic, "SHSTEP01", 8);
+  m.ticks = log_ticks(); m.round = log_round_number; m.reserved = 0;
+  memset(m.tag, 0, sizeof m.tag);
+  strlcpy(m.tag, step ? step : "?", sizeof m.tag);
+  memset(block, 0, sizeof block);
+  memcpy(block, &m, sizeof m);
+  if (native_ufs_log_write(8191, 1, block) && &native_ufs_log_sync) native_ufs_log_sync();
 }
 #define LOG_AT(step) do {const uint64_t t_ = log_ticks(); \
     if (t_ - log_where_began > log_step_max) {log_step_max = t_ - log_where_began; log_step_max_where = log_where;} \
