@@ -442,6 +442,7 @@ extern unsigned native_legacy_state_words(char *, unsigned) __attribute__((weak_
 extern volatile uint32_t native_adreno_view_diag[6] __attribute__((weak_import));
 extern int boot_reset_probe(char *, unsigned) __attribute__((weak_import));
 extern int boot_reset_bootloader(char *, unsigned) __attribute__((weak_import));
+extern int boot_reset_plain(void) __attribute__((weak_import));
 extern int boot_reset_mark_bootloader(char *, unsigned) __attribute__((weak_import));
 extern int reboot_kernel(int howto, char *message);
 // The orderly reboot of autoreset-clean (below): RB_AUTOBOOT, not RB_QUICK, so every process gets SIGTERM before the restart.
@@ -2894,6 +2895,8 @@ static void round_watch(void *arg, wait_result_t result) {
     if (now - began > 10 * f) {
       char why[64] = "";
       if (&boot_reset_bootloader) boot_reset_bootloader(why, sizeof why);
+      // The reason cell can be refused; PSCI alone still resets, so the kernel's liveness is proven either way.
+      if (&boot_reset_plain) boot_reset_plain();
       panic("boot_log: round %u stuck in '%s' for %llus, reset refused: %s", log_round_number, where ? where : "?",
             (unsigned long long)((now - log_where_began) / f), why);
     }

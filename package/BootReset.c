@@ -192,6 +192,13 @@ int boot_reset_watchdog(uint32_t deadline, char *text, unsigned cap) {
   return 0;
 }
 
+// PSCI SYSTEM_RESET with no reboot-reason write: resets the SoC even when the SPMI cell is refused. The bootloader then
+// retries the failing slot before it reaches fastboot.
+int boot_reset_plain(void) {
+  psci(PsciSystemReset, 0);
+  return 99;   // SYSTEM_RESET returned
+}
+
 // Writes "bootloader" into the reboot-reason cell, verifies it, then PSCI SYSTEM_RESET. Returns only when something refused (text says what);
 // the cell is left as it was in every refusal before the write.
 int boot_reset_bootloader(char *text, unsigned cap) {
