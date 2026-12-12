@@ -1,4 +1,5 @@
 # Board patch paths for xnu-12377, one per line in application order.
+vermeer-framebuffer-console.patch
 zzye-sheng-cpu-idle.patch
 zzyf-sheng-amp.patch
 zzyd-sheng-audio-addon-mount.patch
