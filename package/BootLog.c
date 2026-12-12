@@ -2902,6 +2902,11 @@ static void round_watch(void *arg, wait_result_t result) {
       memcpy(round_watch_block, &w, sizeof w);
       if (native_ufs_log_write(0, 1, round_watch_block) && &native_ufs_log_sync) native_ufs_log_sync();
     }
+    // A round this long is not slow, it is stuck, and a writer that holds the window leaves no other way to say where:
+    // panic from here (a healthy thread) so the panic flush puts the message buffer and this step on the medium.
+    if (now - began > 20 * f)
+      panic("boot_log: round %u stuck in '%s' for %llus", log_round_number, where ? where : "?",
+            (unsigned long long)((now - log_where_began) / f));
     printf("boot_log: round %u running %llus, in step '%s' for %llus\n", log_round_number, (unsigned long long)((now - began) / f), where,
            (unsigned long long)((now - log_where_began) / f));
   }
