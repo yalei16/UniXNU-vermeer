@@ -2884,15 +2884,16 @@ static void round_watch(void *arg, wait_result_t result) {
   while (!boot_log_panicked && boot_log_state == 2) {
     IOSleep(5000);
     const uint64_t began = log_round_began, now = log_ticks();
-    if (!began || now - began < 10 * f) {reported = NULL; continue;}
+    if (!began || now - began < 60 * f) {reported = NULL; continue;}
     const char *where = log_where;
     if (where == reported && now - reported_at < 30 * f) continue;
     reported = where; reported_at = now;
     round_watch_reports = round_watch_reports + 1;
     // The writer has not come back from this round. Neither the log (UFS) nor the panic flush can be trusted then, so prove
-    // the kernel is alive the one way that needs neither: reset the phone. A live kernel returns to fastboot ~80 s before
-    // the firmware watchdog does; a dead one returns only with the watchdog.
-    if (now - began > 10 * f) {
+    // the kernel is alive the one way that needs neither: reset the phone. 60 s is past the firmware watchdog's own 30 s
+    // deadline, so a phone that returns at ~90 s was alive (the ping thread kept the watchdog off) and one that returns at
+    // ~60 s was dead (the watchdog, not this code).
+    if (now - began > 60 * f) {
       char why[64] = "";
       if (&boot_reset_bootloader) boot_reset_bootloader(why, sizeof why);
       // The reason cell can be refused; PSCI alone still resets, so the kernel's liveness is proven either way.
