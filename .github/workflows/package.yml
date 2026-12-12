@@ -181,7 +181,9 @@ jobs:
 
       - name: ipsw cache
         # The preflight fetches the IPSW every run (1.5 GiB with retries); it never changes for a profile.
-        uses: actions/cache@v4
+        # Restore only: the post-step save of 1.5 GiB held run 48668711445 for 90 minutes after every
+        # artifact was already uploaded, and then failed the job.
+        uses: actions/cache/restore@v4
         with:
           path: UniXNU/out/ipsw
           key: ipsw-${{ inputs.os }}
@@ -231,7 +233,9 @@ jobs:
           key: vermeer-xnu-${{ hashFiles('device/patches/**', 'device/configs/**') }}-${{ github.run_id }}
 
       - name: data seed cache
-        if: always() && inputs.init_data && steps.seed-cache.outputs.cache-hit != 'true'
+        # Save the seed whenever this run had to create it, whatever the dispatch said: with init_data=false
+        # and no cache the package step creates it anyway, and without this save every run pays for it again.
+        if: always() && steps.seed-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
@@ -250,7 +254,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: images-${{ inputs.os }}
-          retention-days: 1
+          # One day expired run 48668711445's image before it could be downloaded: the build was fine.
+          retention-days: 3
           if-no-files-found: warn
           # Only the boot image: the payload and kernel are for the phone, and every extra file made the
           # download (the slowest step of a local iteration) four times bigger.
