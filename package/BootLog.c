@@ -707,9 +707,23 @@ static volatile uint32_t log_round_number;
 // The longest step of the round in progress (ticks, name), kept for the [log round] row.
 static uint64_t log_step_max;
 static const char *log_step_max_where = "";
+// A step breadcrumb on the medium: the writer's header block with state 7 and the step name in tag, synced at once. LOG_AT calls it,
+// so a round that never comes back leaves the last step it entered on the medium. The round watch cannot do this when the whole
+// machine stops, which is exactly what the step marks are for.
+static void log_step_mark(const char *step) {
+  struct boot_log_header *live = boot_log_live;
+  if (!live || !boot_log_panic_buffer || !&native_ufs_log_write) return;
+  struct boot_log_header w = *live;
+  w.state = 7;
+  memset(w.tag, 0, sizeof w.tag);
+  strlcpy(w.tag, step ? step : "?", sizeof w.tag);
+  memset(boot_log_panic_buffer, 0, LogBlock);
+  memcpy(boot_log_panic_buffer, &w, sizeof w);
+  if (native_ufs_log_write(0, 1, boot_log_panic_buffer) && &native_ufs_log_sync) native_ufs_log_sync();
+}
 #define LOG_AT(step) do {const uint64_t t_ = log_ticks(); \
     if (t_ - log_where_began > log_step_max) {log_step_max = t_ - log_where_began; log_step_max_where = log_where;} \
-    log_where = (step); log_where_began = t_;} while (0)
+    log_where = (step); log_where_began = t_; log_step_mark(step);} while (0)
 static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
   size_t at = 0;
   char head[128];
@@ -2875,6 +2889,26 @@ static size_t diag_msg_lines(char *out, size_t at, size_t cap) {
 // is: in the message stream the next round or the panic flush writes, and in the panic flush's own [boot_log] line.
 static volatile uint32_t round_watch_reports;
 static uint8_t round_watch_block[LogBlock];
+// The panel still scans out the firmware's framebuffer here (nothing took the DPU down), so the kernel can put a status line of its
+// own there without a display driver: one 16x16 square per 5 s of uptime along the top edge, and a red one at the end while a round is
+// stuck. PE_state.video reports depth 0, so treat the buffer as 32 bpp with the row bytes the firmware reported.
+extern vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
+static volatile uint8_t *log_fb;
+static uint64_t log_fb_stride;
+static void log_fb_square(unsigned index, uint32_t color) {
+  if (!log_fb) {
+    const uint64_t base = PE_state.video.v_baseAddr, w = PE_state.video.v_width, rb = PE_state.video.v_rowBytes;
+    if (!base || w < 1024 || PE_state.video.v_height < 16 || rb < w * 4 || rb > 65536) return;
+    volatile uint8_t *p = (volatile uint8_t *)ml_io_map_unmappable((vm_offset_t)base, (vm_size_t)(rb * 16), 7);
+    if (!p) return;
+    log_fb = p; log_fb_stride = rb;
+  }
+  if (index > 47) index = 47;
+  for (unsigned y = 0; y < 16; ++y) {
+    volatile uint32_t *row = (volatile uint32_t *)(log_fb + (uint64_t)y * log_fb_stride) + index * 20;
+    for (unsigned x = 0; x < 16; ++x) row[x] = color;
+  }
+}
 static void round_watch(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log_watch");
@@ -2884,6 +2918,9 @@ static void round_watch(void *arg, wait_result_t result) {
   while (!boot_log_panicked && boot_log_state == 2) {
     IOSleep(5000);
     const uint64_t began = log_round_began, now = log_ticks();
+    // The screen bar first: it needs no storage, so it survives a frozen writer and a frozen UFS.
+    log_fb_square((unsigned)(now / (5 * f)), 0xffffffffu);
+    if (began && now - began > 5 * f) log_fb_square(47, 0x00ff4040u);
     if (!began || now - began < 60 * f) {reported = NULL; continue;}
     const char *where = log_where;
     if (where == reported && now - reported_at < 30 * f) continue;
