@@ -2888,6 +2888,15 @@ static void round_watch(void *arg, wait_result_t result) {
     if (where == reported && now - reported_at < 30 * f) continue;
     reported = where; reported_at = now;
     round_watch_reports = round_watch_reports + 1;
+    // The writer has not come back from this round. Neither the log (UFS) nor the panic flush can be trusted then, so prove
+    // the kernel is alive the one way that needs neither: reset the phone. A live kernel returns to fastboot ~80 s before
+    // the firmware watchdog does; a dead one returns only with the watchdog.
+    if (now - began > 10 * f) {
+      char why[64] = "";
+      if (&boot_reset_bootloader) boot_reset_bootloader(why, sizeof why);
+      panic("boot_log: round %u stuck in '%s' for %llus, reset refused: %s", log_round_number, where ? where : "?",
+            (unsigned long long)((now - log_where_began) / f), why);
+    }
     // A round that never comes back leaves the medium holding the last complete round, and its own report only reaches the
     // kernel message buffer, which the dead writer never copies out. Write the step into the header block from here, so the
     // medium itself names it: state 6 means the round watch wrote this header, tag holds the step.
@@ -2904,9 +2913,6 @@ static void round_watch(void *arg, wait_result_t result) {
     }
     // A round this long is not slow, it is stuck, and a writer that holds the window leaves no other way to say where:
     // panic from here (a healthy thread) so the panic flush puts the message buffer and this step on the medium.
-    if (now - began > 20 * f)
-      panic("boot_log: round %u stuck in '%s' for %llus", log_round_number, where ? where : "?",
-            (unsigned long long)((now - log_where_began) / f));
     printf("boot_log: round %u running %llus, in step '%s' for %llus\n", log_round_number, (unsigned long long)((now - began) / f), where,
            (unsigned long long)((now - log_where_began) / f));
   }
@@ -3102,9 +3108,6 @@ static void writer(void *arg, wait_result_t result) {
       }
     }
     LOG_AT("ufs slot write");
-    // Split the round in two: this panic fires at the start of the second round, after the state collection that
-    // reads every driver. A writer that never comes back from here is stuck in the UFS writes below, not in compose.
-    if (h.rounds >= 1) panic("boot_log: round %u collected, slot write next", h.rounds + 1);
     // The used blocks and the one holding the terminating NUL; the slot's later blocks keep an older text behind that NUL.
     uint32_t slot_used = (uint32_t)(text / LogBlock + 1);
     if (slot_used > LogSlotBlocks) slot_used = LogSlotBlocks;
