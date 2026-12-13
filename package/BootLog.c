@@ -3375,6 +3375,10 @@ void boot_log_tick(unsigned now) {
   boot_log_started = 1;
   // The first tick also attempts watchdog setup when the startup hook has not run.
   boot_reset_arm();
+  // The timer probe runs whether or not the board log is on: with log=0 it is the only thing left that says whether the machine
+  // lived past the point where the writer's round ends, so its 10 s reset stays the measurement.
+  thread_t probe;
+  if (kernel_thread_start_priority(timer_probe, 0, BASEPRI_KERNEL, &probe) == KERN_SUCCESS) thread_deallocate(probe);
   uint32_t mode = 0;
   if (!PE_parse_boot_argn("log", &mode, sizeof mode) || mode != 1) return;
   log_groups_read();
@@ -3403,5 +3407,4 @@ void boot_log_tick(unsigned now) {
 #endif
   thread_t thread;
   if (kernel_thread_start_priority(writer, 0, BASEPRI_KERNEL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
-  if (kernel_thread_start_priority(timer_probe, 0, BASEPRI_KERNEL, &thread) == KERN_SUCCESS) thread_deallocate(thread);
 }
