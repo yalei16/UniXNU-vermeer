@@ -89,7 +89,18 @@ jobs:
           import sys, pathlib
           p = pathlib.Path(sys.argv[1]); s = p.read_text()
           assert '0x880000000, 0x3B300000' in s, 'memory map already patched?'
-          p.write_text(s.replace('0x880000000, 0x3B300000', '0x880000000, 0x38700000'))
+          s = s.replace('0x880000000, 0x3B300000', '0x880000000, 0x38700000')
+          # The rest of the DRAM the stock DT's memory node lists above 4 GiB. Linux maps all of it as
+          # System RAM on a 16 GB K70 (iomem: 880000000-8b86fffff, 8b8900000-8ba6fffff, 8c0000000-bffffffff).
+          # Without it DarwinBoot's high-bank window has 903 MiB usable, under its 1 GiB threshold, and the
+          # kernel stays in the low 2 GiB where firmware carveouts leave max_mem at 660 MiB. The 13 GiB bank
+          # stops at 0xBE8A00000, where Linux reports firmware reservations.
+          anchor = '  {"DRAM bank 1 low", 0x880000000, 0x38700000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+          assert anchor in s, 'DRAM bank 1 anchor missing'
+          s = s.replace(anchor, anchor +
+              '  {"DRAM bank 1 tail", 0x8B8900000, 0x01E00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+              '  {"DRAM bank 2", 0x8C0000000, 0x328A00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n')
+          p.write_text(s)
 
 
       - name: ramblock checkpoints
