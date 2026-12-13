@@ -101,8 +101,13 @@ old_run = ('        uint32_t n = 1;\n'
            '        while (n < stagePages && index + n <= lastIndex && ov.has(index + n)) ++n;\n')
 if text_header.count(old_run) != 1:
     raise SystemExit(f'DirectDisk.h read run not found ({text_header.count(old_run)})')
-header.write_text(text_header.replace(
-    old_run, '        uint32_t n = 1;   /* one block per read: a run read returned one bad page on vermeer */\n', 1))
+text_header = text_header.replace(
+    old_run, '        uint32_t n = 1;   /* one block per read: a run read returned one bad page on vermeer */\n', 1)
+# lastIndex was read only by that run loop; without it the kernel's -Werror rejects the file.
+old_index = '  const uint64_t lastIndex = (offset + length - 1) / 4096;\n'
+if text_header.count(old_index) != 1:
+    raise SystemExit(f'DirectDisk.h lastIndex not found ({text_header.count(old_index)})')
+header.write_text(text_header.replace(old_index, '', 1))
 
 path.write_text(text)
 count = text.count('IOLog("nrb:')
