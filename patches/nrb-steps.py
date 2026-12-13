@@ -92,6 +92,18 @@ insert_after('  IOReturn status = actual == bytes ? kIOReturnSuccess : noMemory 
              '  }\n')
 
 
+# The Data store's multi-block read came back with one bad page on vermeer (the last block of a run): the Data volume's decmpfs
+# hash failed on exactly one 4 KiB page while the same page read from the seed was correct. Read one block per command. The command
+# count only costs throughput on the Data volume; a wrong page there crashes user space.
+header = path.parent / 'DirectDisk.h'
+text_header = header.read_text()
+old_run = ('        uint32_t n = 1;\n'
+           '        while (n < stagePages && index + n <= lastIndex && ov.has(index + n)) ++n;\n')
+if text_header.count(old_run) != 1:
+    raise SystemExit(f'DirectDisk.h read run not found ({text_header.count(old_run)})')
+header.write_text(text_header.replace(
+    old_run, '        uint32_t n = 1;   /* one block per read: a run read returned one bad page on vermeer */\n', 1))
+
 path.write_text(text)
 count = text.count('IOLog("nrb:')
 print(f'{path}: {count} checkpoints installed')
