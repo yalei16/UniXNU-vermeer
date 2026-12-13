@@ -2959,23 +2959,15 @@ static void round_watch(void *arg, wait_result_t result) {
            (unsigned long long)((now - log_where_began) / f));
   }
 }
-// An independent timer probe. It prints a short line every 2 s and, 60 s in, resets the phone through PSCI with the bootloader
-// reason, which the bootloader answers by going straight to fastboot. The printed line is the time record: the video console shows
-// it live, so the last "unixnu timer N" on the screen dates the stop without any storage. The late reset keeps the screen readable
-// for a minute and still returns the phone to fastboot on its own.
-#define PROBE_RESET_TICK 30       // 30 ticks of 2 s = 60 s after the probe started
+// An independent liveness probe: a short line every 2 s. The video console shows it live and the board log records it, so the last
+// "unixnu timer N" dates the stop. It does not reset the phone: a healthy boot must be allowed to continue, and a stopped machine
+// is returned by the firmware watchdog anyway.
 static void timer_probe(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log_timer");
   for (uint32_t seq = 1;; ++seq) {
     IOSleep(2000);
     printf("unixnu timer %u\n", (unsigned)seq);
-    if (seq == PROBE_RESET_TICK) {
-      char why[64] = "";
-      if (&boot_reset_bootloader) boot_reset_bootloader(why, sizeof why);
-      if (&boot_reset_plain) boot_reset_plain();
-      panic("unixnu timer: %u ticks, reset refused: %s", (unsigned)seq, why);
-    }
   }
 }
 
