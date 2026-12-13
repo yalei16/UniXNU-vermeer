@@ -1,4 +1,4 @@
-﻿# Board patch paths for xnu-12377, one per line in application order.
+# Board patch paths for xnu-12377, one per line in application order.
 vermeer-jetsam-thread-wake-guard.patch
 vermeer-framebuffer-console.patch
 vermeer-mountroot-diagnostic.patch
