@@ -1,4 +1,4 @@
-name: package
+﻿name: package
 
 # Builds the Redmi K70 (vermeer) macOS images on a macOS runner, because the
 # XNU kernel + prelink step needs Xcode and cannot run on Windows.
@@ -177,7 +177,7 @@ jobs:
         id: seed-cache
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
-          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed40
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed41
 
       - name: ipsw cache
         # The preflight fetches the IPSW every run (1.5 GiB with retries); it never changes for a profile.
@@ -239,7 +239,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
-          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed40
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed41
 
       - name: verify payload
         # A payload whose FAT has the right directory but zeroed file data only shows on the phone; fail here instead.
