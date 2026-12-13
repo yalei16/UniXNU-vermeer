@@ -90,6 +90,26 @@ jobs:
           p = pathlib.Path(sys.argv[1]); s = p.read_text()
           assert '0x880000000, 0x3B300000' in s, 'memory map already patched?'
           s = s.replace('0x880000000, 0x3B300000', '0x880000000, 0x38700000')
+
+          def sub(old, new):
+              global s
+              assert old in s, f'memory map: missing {old[:44]}'
+              s = s.replace(old, new)
+
+          # Three low-bank ranges the stock map calls RAM but this K70 does not back (Linux iomem):
+          # 0xC8000000-0xC81FFFFF (ramoops), 0xCEA00000-0xD49FFFFF (96 MiB reserved), 0xD4A80000 and up,
+          # and the whole 0xE671D000-0xFF7FFFFF. They went unnoticed while the DXE allocator never left the
+          # 0xBAB00000 heap; with one more bank in the pool it reached 0xF37A0000 (inside 0xE671D000) and
+          # took a synchronous external abort right after the boot menu.
+          sub('  {"DRAM gap 0xC7CC0000", 0xC7CC0000, 0x05040000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n',
+              '  {"DRAM gap 0xC7CC0000", 0xC7CC0000, 0x00340000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+              '  {"DRAM gap 0xC8200000", 0xC8200000, 0x04B00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n')
+          sub('  {"DRAM gap 0xCCF80000", 0xCCF80000, 0x07D80000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n',
+              '  {"DRAM gap 0xCCF80000", 0xCCF80000, 0x01A80000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+              '  {"DRAM gap 0xD4A00000", 0xD4A00000, 0x00080000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n')
+          sub('  {"DRAM gap 0xE671D000", 0xE671D000, 0x190E3000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n',
+              '  {"DRAM gap 0xE671D000", 0xE671D000, 0x190E3000, HobOnlyNoCacheSetting, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},\n')
+
           # The rest of the DRAM the stock DT's memory node lists above 4 GiB. Linux maps all of it as
           # System RAM on a 16 GB K70 (iomem: 880000000-8b86fffff, 8b8900000-8ba6fffff, 8c0000000-bffffffff).
           # Without it DarwinBoot's high-bank window has 903 MiB usable, under its 1 GiB threshold, and the
