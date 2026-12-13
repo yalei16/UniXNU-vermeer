@@ -2959,11 +2959,11 @@ static void round_watch(void *arg, wait_result_t result) {
            (unsigned long long)((now - log_where_began) / f));
   }
 }
-// An independent timer probe. It prints a short line every 2 s and, 10 s in, resets the phone through PSCI with the bootloader
-// reason, which the bootloader answers by going straight to fastboot. So the return time answers the one question this boot has:
-// fastboot ~40 s after the reboot means a timer still fired 10 s after the writer's round, and the writer's own 2 s wakeup is
-// what is lost; the firmware watchdog's ~55 s means the machine itself stopped.
-#define PROBE_RESET_TICK 5        // 5 ticks of 2 s = 10 s after the writer started
+// An independent timer probe. It prints a short line every 2 s and, 60 s in, resets the phone through PSCI with the bootloader
+// reason, which the bootloader answers by going straight to fastboot. The printed line is the time record: the video console shows
+// it live, so the last "unixnu timer N" on the screen dates the stop without any storage. The late reset keeps the screen readable
+// for a minute and still returns the phone to fastboot on its own.
+#define PROBE_RESET_TICK 30       // 30 ticks of 2 s = 60 s after the probe started
 static void timer_probe(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log_timer");
@@ -3375,6 +3375,9 @@ void boot_log_tick(unsigned now) {
   boot_log_started = 1;
   // The first tick also attempts watchdog setup when the startup hook has not run.
   boot_reset_arm();
+  // The reset probe reads the reboot-reason cell left by the previous run; printing it puts that answer on the screen, where the
+  // board log (off in some runs) cannot help. 0x04/0x05 there is the "bootloader" value this code writes before a reset.
+  if (boot_log_reset_probe_text[0]) printf("unixnu reset: %s\n", boot_log_reset_probe_text);
   // The timer probe runs whether or not the board log is on: with log=0 it is the only thing left that says whether the machine
   // lived past the point where the writer's round ends, so its 10 s reset stays the measurement.
   thread_t probe;
