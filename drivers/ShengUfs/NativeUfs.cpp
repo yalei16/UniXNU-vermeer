@@ -1644,7 +1644,10 @@ static int storeWrite (uint64_t rel, uint32_t blocks, const void *src, bool fua)
   const uint32_t asked = blocks;
   int ok = 1;
   while (blocks) {
-    uint32_t chunk = blocks > kXferMax / 4096 ? static_cast<uint32_t> (kXferMax / 4096) : blocks;
+    // One block per command. On vermeer a multi-block store write left one block of the run wrong: the Data volume's decmpfs
+    // hash failed on exactly one 4 KiB page of a file the system wrote at boot, while the same boot from the seed alone was
+    // clean. The store is the only multi-block writer in the system; one block per command costs throughput, not correctness.
+    uint32_t chunk = 1;
     if (hostWrite4k (0, gStoreRegionFirst + rel, chunk, src, fua) != kIOReturnSuccess) { ok = 0; break; }
     src = static_cast<const uint8_t *> (src) + chunk * 4096ULL;
     rel += chunk;
