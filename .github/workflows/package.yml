@@ -131,6 +131,12 @@ jobs:
         # IOLog around the root-window publication wait (the SystemOS media lookup that never completes).
         run: python3 device/patches/ufs-steps.py device/drivers/ShengUfs/NativeUfs.cpp
 
+      - name: display primary patch
+        # The boot video reaches XNU with display 0 (initialize_screen logs d=00000000), so NativeLegacyDisplay's
+        # primary=(v_display==1) is false, announcePoweredByFirmware() is skipped, the state words stay 0 and
+        # WindowServer never presents ([scanout prepare] calls=0). Treat the 32bpp GOP framebuffer as primary.
+        run: python3 device/patches/display-primary.py device/package/LegacyDisplayProbe.cpp UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
