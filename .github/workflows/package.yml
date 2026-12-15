@@ -137,6 +137,11 @@ jobs:
         # WindowServer never presents ([scanout prepare] calls=0). Treat the 32bpp GOP framebuffer as primary.
         run: python3 device/patches/display-primary.py device/package/LegacyDisplayProbe.cpp UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 
+      - name: adreno vermeer GMU delta patch
+        # vermeer's GMU window is 0x3d68000 (dts/vermeer.dts), not sheng's 0x3d6a000: the GMU offsets derived from
+        # the GPU register dwords subtract 0x68000, not 0x6a000 (GMU_ALWAYS_ON_COUNTER, AHB fence status).
+        run: python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
