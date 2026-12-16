@@ -102,13 +102,13 @@ GMU frequency table (`qcom,gmu-freq-table`) = (220000000, 64), (550000000,
 | --- | --- | --- |
 | `a740_sqe.fw` | 74804 | `2b49a172…` |
 | `gmu_gen70200.bin` | 66844 | `1a2a419c…` (identical to the sheng pin) |
-| `a740_zap.mbn` | 12088 | `b0a8ae4a…` |
+| `a740_zap.mbn` | 12088 | `19d83d9a…` |
 
-The ZAP blob is reassembled from `a740_zap.elf` (header + segment 1),
-zero-padded to 0x2000, then `a740_zap.b02` (segment 2). That reproduces the
-same ELF segment layout as the sheng `a740_zap.mbn` (segments end at
-0x2f38). The vendor `a740_zap.mdt/.b00/.b01` split does not concatenate
-cleanly (the `.mdt` is truncated at 0xfcc), so it is not used.
+The ZAP blob is the signed file from the device's stock firmware
+(`/usr/lib/firmware/qcom/sm8550/xiaomi/vermeer/a740_zap.mbn`, 3 ELF phdrs:
+hash segment, loadable segment, hash segment). Reassembling it from
+`a740_zap.elf` + `a740_zap.b02` keeps only one phdr and the ZAP loader
+rejects it (Z-2), leaving the CP in secure mode.
 
 Also extracted, not yet needed: `evass*` / `vpu*` (video), `wlan/qca_cld`
 (WCN7850 qcacld firmware — vendor-only, cannot feed mainline ath12k).
