@@ -46,12 +46,13 @@
 #define TB_GPIO_SPI_MOSI 45
 #define TB_GPIO_SPI_CLK 46
 #define TB_GPIO_SPI_CS 47
-#define TB_GPIO_IRQ 25                        // novatek,irq-gpio = <&tlmm 25 0x2001>
+#define TB_GPIO_IRQ 25                        // goodix,touch irq-gpio = <&tlmm 25 IRQ_TYPE_LEVEL_LOW>
+#define TB_GPIO_RESET 24                      // goodix reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>
 #define TB_FUNC_QUP1_SE4 1                    // PINGROUP(44..47, qup1_se4, ...): function slot 1
 #define TB_DRIVE_6MA 2                        // drive-strength = <6>: 2 mA steps encoded as (mA/2)-1
-#define TB_SPI_MODE 0                         // sheng.dts touchscreen@0: spi-max-frequency 19200000, mode 0
-#define TB_SPI_DEFAULT_HZ 19200000u   // board DT: touchscreen spi-max-frequency = <19200000>
-#define TB_SPI_MAX_HZ 19200000u
+#define TB_SPI_MODE 0                         // mode 0 (no spi-cpha/spi-cpol in the K70 DT)
+#define TB_SPI_DEFAULT_HZ 15000000u   // K70 touchscreen spi-max-frequency = <15000000>
+#define TB_SPI_MAX_HZ 15000000u
 
 static inline uint32_t tb_pin_cfg(unsigned func, unsigned drive_code) {return (func&15u)<<2|(drive_code&7u)<<6;}   // pull disabled
 static inline uint32_t tb_tlmm_ctl(unsigned gpio) {return (uint32_t)gpio*TB_GPIO_STRIDE;}
