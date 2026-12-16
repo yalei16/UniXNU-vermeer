@@ -51,6 +51,7 @@
 #include <IOKit/IOService.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOMemoryDescriptor.h>
+#include <IOKit/IOBufferMemoryDescriptor.h>
 #include <libkern/c++/OSSharedPtr.h>
 #include <kern/thread.h>
 #include <pexpert/pexpert.h>
@@ -232,10 +233,29 @@ void gmuProgress(uint32_t step) {
     setRow(5, row);
     native_gpu_power_stage = 0x40 + step;
 }
+// The GMU context's 16 MiB icache payload must be physically contiguous. It is allocated after the GPU clock probe,
+// which can run past the point where early userspace has consumed most of the 1.2 GiB kernel window: in boot-72x
+// the same probe that succeeded in #71 failed with NoMemory (free pages 14 MiB) and never retried, leaving no Metal.
+// Reserve the run while the boot thread still has plenty of free memory, then hand its pages back immediately before
+// NativeAdrenoGmuContextBringup allocates the real buffer.
+static IOBufferMemoryDescriptor *gGmuReserve;
+static void gmuReserve() {
+    if (gGmuReserve) return;
+    IOOptionBits options = static_cast<IOOptionBits>(kIODirectionInOut) | static_cast<IOOptionBits>(kIOMemoryMapperNone) |
+                           static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous);
+    gGmuReserve = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, options, 0xffc000, UINT64_C(0xfffffffff000));
+    if (gGmuReserve && gGmuReserve->prepare() != kIOReturnSuccess) {gGmuReserve->release(); gGmuReserve = nullptr;}
+}
+static void gmuReserveRelease() {
+    if (!gGmuReserve) return;
+    gGmuReserve->release();
+    gGmuReserve = nullptr;
+}
 void gmuContext(const gpb_result &r) {
     char row[64];
     const bool ready = r.smmu == GPB_DONE && !r.io_error && gpb_gdsc_on(r.cx_gdscr) && !r.smr_valid;
     if (!ready || !NativeAdrenoGmuContextBringup) {
+        gmuReserveRelease();
         snprintf(row, sizeof row, "GMUCTX %s", !NativeAdrenoGmuContextBringup ? "nolink" : "skip prereq");
         setRow(5, row);
         return;
@@ -245,8 +265,9 @@ void gmuContext(const gpb_result &r) {
         gSmmuMap = OSSharedPtr<IOMemoryMap>(memory->map(kIOMapAnywhere | kIOMapInhibitCache), OSNoRetain);
         memory->release();
     }
-    if (!gSmmuMap) {setRow(5, "GMUCTX nomap"); return;}
+    if (!gSmmuMap) {gmuReserveRelease(); setRow(5, "GMUCTX nomap"); return;}
     NativeAdrenoGmuContextReport &g = native_gpu_gmu_context;
+    gmuReserveRelease();
     const IOReturn status = NativeAdrenoGmuContextBringup(reinterpret_cast<volatile uint8_t *>(gSmmuMap->getVirtualAddress()),
         kSmmuWindow, kGmuBank, kGmuAsid, kGmuSlot, kGmuSid, gmuProgress, &g);
     // B s<step> st<IOReturn> k<kit program status>/<kit attach status> i<ID2> p<phase>w<writes>r<readback>e<enabled>
@@ -2377,7 +2398,8 @@ void probeThread(void *, wait_result_t) {
     PE_parse_boot_argn("gpu-power", &mode, sizeof mode);
     {unsigned us = 0; if (PE_parse_boot_argn("gpu-pause-us", &us, sizeof us) && us >= 20 && us <= 100000) gPauseUs = us;}
     if (mode > 9) mode = 9;
-    IOSleep(10000);
+    unsigned delayMs = 0;
+    if (PE_parse_boot_argn("gpu-delay-ms", &delayMs, sizeof delayMs) && delayMs && delayMs <= 30000) IOSleep(delayMs);
     native_gpu_power_stage = 1;
     unsigned have = 0;
     for (unsigned w = 0; w < 5; ++w) {
@@ -2399,14 +2421,16 @@ void probeThread(void *, wait_result_t) {
     if (mode >= 4) gmuContext(native_gpu_power_result);
     if (mode >= 5 && native_gpu_gmu_context.step == NativeAdrenoGmuContext::Ready && !native_gpu_gmu_context.status)
         gmuPrerequisites(native_gpu_power_result);
+    gmuReserveRelease();
 }
 }
 
 extern "C" void sheng_gpu_power_probe(void) {
     unsigned mode = 0;
     if (!PE_parse_boot_argn("gpu-power", &mode, sizeof mode) || !mode || native_gpu_power_stage) return;
+    if (mode >= 4) gmuReserve();
     native_gpu_power_stage = 1;
     thread_t thread = nullptr;
     if (kernel_thread_start(probeThread, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);
-    else native_gpu_power_stage = 0xdead;
+    else {gmuReserveRelease(); native_gpu_power_stage = 0xdead;}
 }
