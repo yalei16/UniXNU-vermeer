@@ -266,7 +266,7 @@ jobs:
         id: seed-cache
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
-          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed42
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed43
 
       - name: ipsw cache
         # The preflight fetches the IPSW every run (1.5 GiB with retries); it never changes for a profile.
@@ -306,7 +306,7 @@ jobs:
                && [ -f "$seed_tool" ] && [ ! -f "$runtime/data.dbr" ]; then
               gib=$(python3 -c "import tomllib;d=tomllib.load(open('board.toml','rb'));print(d['os_overrides']['macos-27.3-26C5035r']['payload']['runtime']['data_gib'])")
               echo "creating the macOS Data seed ($gib GiB, root-owned)"
-              sudo python3 "$seed_tool" "$dmg" "$runtime/data.dbr" --gib "$gib"
+              sudo python3 "$seed_tool" "$dmg" "$runtime/data.dbr" --gib "$gib" --skip-setup --user unixnu:unixnu --auto-login
               scripts/package.sh "${args[@]}"
             else
               echo "first pass failed for a reason other than the missing macOS seed" >&2
@@ -328,7 +328,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: UniXNU/out/vermeer/*/*/runtime/data.dbr
-          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed42
+          key: vermeer-data-seed-${{ inputs.unique_chip_id }}-${{ inputs.os }}-seed43
 
       - name: verify payload
         # A payload whose FAT has the right directory but zeroed file data only shows on the phone; fail here instead.
