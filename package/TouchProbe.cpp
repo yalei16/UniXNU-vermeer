@@ -1165,20 +1165,23 @@ uint16_t gtLe16(const uint8_t *p) {return uint16_t(p[0] | p[1] << 8);}
 uint32_t gtLe32(const uint8_t *p) {return p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24;}
 
 bool gtPower() {
+    native_touch_irq_stats[0] = 10;
     uint8_t *db = static_cast<uint8_t *>(IOMallocData(kGtCmdDbBytes));
-    if (!db) return false;
+    if (!db) {native_touch_irq_stats[0] = 11; return false;}
     Region dbMap, rsc;
     if (!mapRegion(kGtCmdDbBase, kGtCmdDbBytes, dbMap) || !mapRegion(kGtRscBase, 0x10000, rsc)) {
-        IOFreeData(db, kGtCmdDbBytes); return false;
+        IOFreeData(db, kGtCmdDbBytes); native_touch_irq_stats[0] = 12; return false;
     }
+    native_touch_irq_stats[0] = 13;
     for (uint32_t i = 0; i < kGtCmdDbBytes; i += 4) {uint32_t w = rd32(dbMap.va, i); memcpy(db + i, &w, 4);}
     QcomRpmhResource res;
     const int rc = qcom_cmd_db_find(db, kGtCmdDbBytes, "ldob2", &res);
     IOFreeData(db, kGtCmdDbBytes);
-    if (rc) {printf("gt9916: cmd-db ldob2 lookup failed (%d)\n", rc); return false;}
+    native_touch_irq_stats[1] = static_cast<uint32_t>(rc);
+    if (rc) {printf("gt9916: cmd-db ldob2 lookup failed (%d)\n", rc); native_touch_irq_stats[0] = 14; return false;}
     const QcomRscLayout layout = qcom_rsc_layout(rd32(rsc.va, 0));
     AppsSmmuLock tcsOwner;
-    if (!tcsOwner.ready()) return false;
+    if (!tcsOwner.ready()) {native_touch_irq_stats[0] = 15; return false;}
     auto send = [&](uint32_t address, uint32_t value) {
         QcomRpmhWrite writes[16];
         const unsigned n = qcom_rpmh_active_request(&layout, kGtRscTcs, &address, &value, 1, writes, 16);
@@ -1187,10 +1190,14 @@ bool gtPower() {
         const unsigned m = qcom_rpmh_finish(&layout, kGtRscTcs, writes, 16);
         for (unsigned i = 0; i < m; ++i) wr32(rsc.va, kGtRscTcsBase + writes[i].offset, writes[i].value);
     };
+    native_touch_irq_stats[0] = 16;
     send(res.address + 8, 7);       // HPM
+    native_touch_irq_stats[0] = 17;
     send(res.address, 3200);        // vreg_l2b_3p0
+    native_touch_irq_stats[0] = 18;
     send(res.address + 4, 1);       // enable
     IOSleep(5);
+    native_touch_irq_stats[0] = 19;
     return true;
 }
 
@@ -1249,20 +1256,24 @@ bool gtCommand(Session &s, uint8_t command, uint8_t data0, uint8_t length) {
 
 bool gtProbe(Session &s, bool verbose) {
     uint8_t version[28];
-    if (!gtRead(s, 0x10014, version, sizeof version)) {if (verbose) printf("gt9916: no version response\n"); return false;}
-    if (!gtChecksum(version, sizeof version)) {if (verbose) printf("gt9916: bad version checksum\n"); return false;}
+    native_touch_irq_stats[0] = 30;
+    if (!gtRead(s, 0x10014, version, sizeof version)) {if (verbose) printf("gt9916: no version response\n"); native_touch_irq_stats[0] = 31; return false;}
+    if (!gtChecksum(version, sizeof version)) {if (verbose) printf("gt9916: bad version checksum\n"); native_touch_irq_stats[0] = 32; return false;}
+    native_touch_irq_stats[0] = 33;
     if (verbose) {
         printf("gt9916: chip %.6s fw %.8s %02x.%02x.%02x.%02x sensor %u\n", (const char *)version,
                (const char *)version + 10, version[18], version[19], version[20], version[21], version[23]);
     }
     uint8_t lengthRaw[2];
     if (!gtRead(s, 0x10070, lengthRaw, 2)) return false;
+    native_touch_irq_stats[0] = 34;
     const uint32_t length = gtLe16(lengthRaw);
-    if (length < 40 || length >= kGtMaxRead) {if (verbose) printf("gt9916: bad ic info length %u\n", length); return false;}
+    if (length < 40 || length >= kGtMaxRead) {if (verbose) printf("gt9916: bad ic info length %u\n", length); native_touch_irq_stats[0] = 35; return false;}
     uint8_t info[kGtMaxRead];
     if (!gtRead(s, 0x10070, info, length) || !gtChecksum(info, length)) {
-        if (verbose) printf("gt9916: bad ic info\n"); return false;
+        if (verbose) printf("gt9916: bad ic info\n"); native_touch_irq_stats[0] = 36; return false;
     }
+    native_touch_irq_stats[0] = 37;
     uint32_t offset = 2 + 16 + 10 + 4;
     for (int i = 0; i < 5; ++i) {
         if (offset >= length) return false;
@@ -1375,57 +1386,75 @@ static void goodixTouchThread(void *, wait_result_t) {
     Session *s = static_cast<Session *>(IOMallocType(Session));
     if (!s) {fail(0, -12); return;}
     bzero(s, sizeof *s);
+    native_touch_irq_stats[0] = 1;
     unsigned stage = native_touch_stage_req, hz = TB_SPI_DEFAULT_HZ;
     PE_parse_boot_argn("touch-hz", &hz, sizeof hz);
     if (hz < 100000 || hz > TB_SPI_MAX_HZ) hz = TB_SPI_DEFAULT_HZ;
     PE_parse_boot_argn("touch-flip", &gtFlip, sizeof gtFlip);
     bool ok = false;
     do {
+        native_touch_irq_stats[0] = 2;
         if (!gtPower()) {fail(2, -1); break;}
+        native_touch_irq_stats[0] = 3;
         if (!snapshot(*s)) break;
         native_touch_stage_done = 1; rows(*s);
         if (stage < 2) {ok = true; break;}
+        native_touch_irq_stats[0] = 4;
         if (!enable(*s)) break;
         native_touch_stage_done = 2; rows(*s);
         if (stage < 3) {ok = true; break;}
+        native_touch_irq_stats[0] = 5;
         if (!mapRegion(TB_TLMM_BASE + tb_tlmm_ctl(TB_GPIO_RESET), 0x1000, gtResetPin)) {fail(3, -12); break;}
         wr32(s->tlmmIrq.va, 0, 3u | (3u << 6));       // GPIO25 input, pull-up
-        if (!openBus(*s, hz) || !configureClock(*s, hz)) break;
+        native_touch_irq_stats[0] = 6;
+        if (!openBus(*s, hz)) break;
+        native_touch_irq_stats[0] = 7;
+        if (!configureClock(*s, hz)) break;
+        native_touch_irq_stats[0] = 8;
         s->tx = static_cast<uint8_t *>(IOMalloc(NVT_TRANSFER_LEN + 8));
         s->rx = static_cast<uint8_t *>(IOMalloc(NVT_READ_MAX + 2));
         if (!s->tx || !s->rx) {fail(6, -12); break;}
+        native_touch_irq_stats[0] = 9;
         geni_spi_setup(&s->spi, TB_SPI_MODE, 0);
         gtReset();
+        native_touch_irq_stats[0] = 20;
         if (!gtProbe(*s, true)) {fail(7, -19); rows(*s); break;}
+        native_touch_irq_stats[0] = 21;
+        uint32_t cmdmode = 0;
         if (gGt.cmdAddr) {
             const bool rawOff = gtCommand(*s, 0x90, 0x00, 5);
             const bool coordOn = gtCommand(*s, 0x91, 0x81, 5);
+            cmdmode = (rawOff ? 1u : 0u) | (coordOn ? 2u : 0u);
             printf("gt9916: coordinate mode %u/%u\n", rawOff ? 1u : 0u, coordOn ? 1u : 0u);
         }
+        native_touch_irq_stats[2] = cmdmode;
         native_touch_stage_done = 3; rows(*s);
         if (stage < 4) {ok = true; break;}
-        native_touch_stage_done = 4; native_touch_irq_stats[0] = 3;
+        native_touch_stage_done = 4; native_touch_irq_stats[0] = 22;
         rows(*s);
         gtServe(*s);
         ok = true;
     } while (0);
     if (!ok) {
+        native_touch_irq_stats[1] = (native_touch_step << 16) | (uint16_t)native_touch_error;
         rows(*s);
         printf("gt9916: touch init failed at step %u error %d\n", native_touch_step, native_touch_error);
     }
 }
 
 extern "C" void native_touch_probe(void) {
+    native_touch_irq_stats[0] = 0x99;
     unsigned stage = 0;
     if (!PE_parse_boot_argn("touch", &stage, sizeof stage) || stage < 1 || native_touch_stage_req) return;
     if (stage > 4) stage = 4;
     native_touch_stage_req = stage;
+    native_touch_irq_stats[0] = 0x100;
     unsigned legacy = 0;
     PE_parse_boot_argn("touch-legacy", &legacy, sizeof legacy);
     thread_t thread = nullptr;
     void (*worker)(void *, wait_result_t) = legacy ? touchThread : goodixTouchThread;
     if (kernel_thread_start(worker, nullptr, &thread) == KERN_SUCCESS) thread_deallocate(thread);
-    else native_touch_error = -12;
+    else {native_touch_error = -12; native_touch_irq_stats[0] = 0x102;}
     unsigned swipeAfter = 0;
     if (PE_parse_boot_argn("swipe", &swipeAfter, sizeof swipeAfter) && swipeAfter &&
         kernel_thread_start(swipeThread, reinterpret_cast<void *>(uintptr_t(swipeAfter)), &thread) == KERN_SUCCESS)
