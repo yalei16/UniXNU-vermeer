@@ -1206,7 +1206,7 @@ bool gtPower() {
     return true;
 }
 
-void gtResetPin() {
+void gtResetPulse() {
     wr32(gtResetPin.va, 4, 0);                              // reset asserted (active low)
     wr32(gtResetPin.va, 0, 3u | (2u << 6) | (1u << 9));     // pull-up, 6 mA, output, GPIO24
     IOSleep(2);
@@ -1214,7 +1214,7 @@ void gtResetPin() {
 }
 
 void gtReset() {
-    gtResetPin();
+    gtResetPulse();
     IOSleep(100);
 }
 
@@ -1451,7 +1451,7 @@ static void goodixTouchThread(void *, wait_result_t) {
         if (!s->tx || !s->rx) {fail(6, -12); break;}
         native_touch_irq_stats[0] = 9;
         geni_spi_setup(&s->spi, TB_SPI_MODE, 0);
-        gtResetPin();
+        gtResetPulse();
         IOSleep(4);
         native_touch_irq_stats[0] = 23;
         if (!gtDevConfirm(*s, true)) {fail(7, -5); rows(*s); break;}
