@@ -16,6 +16,7 @@ extern "C" void qcom_dwc3_diag(bool);
 extern "C" void qcom_dwc3_static_init(void) __asm__("__GLOBAL__sub_I_QcomDwc3.cpp");
 extern "C" volatile uint32_t native_usb_stats[54];
 extern "C" void qcom_dwc3_host_load(int);
+extern "C" uint32_t qcom_dwc3_config_state(void);
 static void worker(void *, wait_result_t) {
     IOSleep(3000);
     if (qcom_dwc3_bring_up()) {
@@ -53,6 +54,7 @@ static void worker(void *, wait_result_t) {
                         if (match) match->release();
                         native_usb_stats[23 + i] = count;
                     }
+                    native_usb_stats[28] = qcom_dwc3_config_state();
                 }
             }
         }

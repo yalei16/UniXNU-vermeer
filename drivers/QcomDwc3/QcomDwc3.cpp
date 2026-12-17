@@ -12,6 +12,7 @@
 #include "QcomRpmh.h"
 #include "AppsSmmuLock.h"
 #include <IOKit/IOLib.h>
+#include <libkern/c++/OSString.h>
 #include <kern/thread.h>
 #include <kern/clock.h>
 #include <pexpert/pexpert.h>
@@ -793,6 +794,23 @@ extern "C" void qcom_dwc3_vbus(int online) {
 extern "C" void qcom_dwc3_host_load(int result) {native_usb_stats[46] = (uint32_t)result << 16;}
 // The USB-C owner on the PMIC channel; the board's battery service owns the channel and its work loop, and calls these there.
 extern "C" uint32_t qcom_ucsi_start(uint8_t *out) {return ucsi_start(&gUcsi, out);}
+extern "C" uint32_t qcom_dwc3_config_state(void) {
+    uint32_t v = 0;
+    if (!gController) return 0;
+    v |= 1;
+    OSObject *ct = gController->getProperty("ConfigurationType");
+    if (ct) {
+        v |= 2;
+        OSString *s = OSDynamicCast(OSString, ct);
+        if (s) {
+            v |= 4;
+            const char *text = s->getCStringNoCopy();
+            if (text && strcmp(text, "standardBringup") == 0) v |= 8;
+        }
+    }
+    if (gController->getProperty("DeviceDescription")) v |= 16;
+    return v;
+}
 static void ucsiStats() {
     native_usb_stats[40] = (uint32_t)gUcsi.state | gUcsi.version << 16;
     native_usb_stats[41] = gUcsi.status;
@@ -859,7 +877,7 @@ extern "C" void qcom_dwc3_publish(void) {
         nub->setDeviceMemory(ranges);
         nub->setName("usb-drd0");
         nub->setProperty("bus-number", zero);
-        nub->setProperty("configuration-string", (void *)"standardMuxOnly", 16);
+        nub->setProperty("configuration-string", (void *)"standardBringup", 16);
         nub->setProperty("ConfigurationType", "standardBringup");
         // snps,dis-u1-entry-quirk, snps,dis-u2-entry-quirk.
         nub->setProperty("u1-init-disable", true);
