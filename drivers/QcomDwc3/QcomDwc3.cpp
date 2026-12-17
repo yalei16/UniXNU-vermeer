@@ -860,6 +860,7 @@ extern "C" void qcom_dwc3_publish(void) {
         nub->setName("usb-drd0");
         nub->setProperty("bus-number", zero);
         nub->setProperty("configuration-string", (void *)"standardMuxOnly", 16);
+        nub->setProperty("ConfigurationType", "standardBringup");
         // snps,dis-u1-entry-quirk, snps,dis-u2-entry-quirk.
         nub->setProperty("u1-init-disable", true);
         nub->setProperty("u2-init-disable", true);
@@ -869,6 +870,7 @@ extern "C" void qcom_dwc3_publish(void) {
         stage(10);
         QcomDwc3Xdci *controller = OSTypeAlloc(QcomDwc3Xdci);
         if (!controller || !controller->init()) {stage(-14); break;}
+        controller->setProperty("ConfigurationType", "standardBringup");
         if (!controller->attach(nub)) {stage(-15); break;}
         const bool started = controller->start(nub);
         native_usb_stats[19] = started;

@@ -4,6 +4,8 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <libkern/c++/OSMetaClass.h>
+#include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSIterator.h>
 #include <libkern/OSKextLib.h>
 #include <pexpert/pexpert.h>
 #include <kern/thread.h>
@@ -22,6 +24,9 @@ static void worker(void *, wait_result_t) {
         const OSReturn loaded = OSKextLoadKextWithIdentifier("com.apple.driver.AppleUSBXDCI");
         native_usb_stats[21] = (uint32_t)loaded;
         if (loaded != kOSReturnSuccess && loaded != kOSKextReturnStartStopError) {native_usb_stats[0] = (uint32_t)-9; thread_terminate(current_thread());}
+        // The AppleUSBDeviceMux kext owns the AppleUSBMux device-function personality that the
+        // IOUSBDeviceConfigurator standardBringup description needs; nothing else loads it on macOS.
+        native_usb_stats[22] = (uint32_t)OSKextLoadKextWithIdentifier("com.apple.driver.AppleUSBDeviceMux");
         // The same for host mode: Apple's xHCI driver and the USB host family below it.
         qcom_dwc3_host_load((int)OSKextLoadKextWithIdentifier("com.apple.driver.usb.AppleUSBXHCI"));
         void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
@@ -34,6 +39,21 @@ static void worker(void *, wait_result_t) {
                 unsigned mode = 0;
                 PE_parse_boot_argn("usb", &mode, sizeof mode);
                 if (mode == 2 || mode == 3) qcom_dwc3_diag(mode == 3);
+                else {
+                    // Diagnostic counts for the [usb diag] row while the device role settles.
+                    IOSleep(2000);
+                    const char *names[] = {"IOUSBDeviceConfigurator", "IOUSBDeviceInterface", "AppleUSBDeviceMux",
+                                           "IOUSBDeviceController", "IOUSBDeviceDevice"};
+                    for (unsigned i = 0; i < 5; ++i) {
+                        OSDictionary *match = IOService::serviceMatching(names[i]);
+                        OSIterator *it = match ? IOService::getMatchingServices(match) : nullptr;
+                        uint32_t count = 0;
+                        while (it && it->getNextObject()) ++count;
+                        if (it) it->release();
+                        if (match) match->release();
+                        native_usb_stats[23 + i] = count;
+                    }
+                }
             }
         }
     }
