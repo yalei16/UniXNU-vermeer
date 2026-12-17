@@ -496,9 +496,9 @@ public:
         *reinterpret_cast<uint64_t *>(self + 0x450) = map->getVirtualAddress();
         // macOS has no lockdownd/configd USBDeviceConfiguration to install a DeviceDescription. Its
         // IOUSBDeviceFamily carries IOUSBDeviceConfigurator personalities that match this controller's
-        // ConfigurationType property; standardBringup builds the AppleUSBMux-only description whose
-        // function driver is present in AppleUSBDeviceMux.
-        setProperty("ConfigurationType", "standardBringup");
+        // ConfigurationType property; iBridgeBringup builds the mux + USB NCM description whose function
+        // drivers are AppleUSBDeviceMux and AppleUSBDeviceNCM.
+        setProperty("ConfigurationType", "iBridgeBringup");
         return AppleUSBXDCI::start(provider);
     }
     // True keeps the family's already selected configuration list (IOUSBDeviceController builds it when this is false): Apple's SoC
