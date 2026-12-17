@@ -2893,11 +2893,14 @@ static volatile uint32_t round_watch_reports;
 static uint8_t round_watch_block[LogBlock];
 // The panel still scans out the firmware's framebuffer here (nothing took the DPU down), so the kernel can put a status line of its
 // own there without a display driver: one 16x16 square per 5 s of uptime along the top edge, and a red one at the end while a round is
-// stuck. PE_state.video reports depth 0, so treat the buffer as 32 bpp with the row bytes the firmware reported.
+// stuck. PE_state.video reports depth 0, so treat the buffer as 32 bpp with the row bytes the firmware reported. Opt-in with log-fb=1,
+// as once a compositor owns the display these writes draw over its frames.
 extern vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
 static volatile uint8_t *log_fb;
 static uint64_t log_fb_stride;
 static void log_fb_square(unsigned index, uint32_t color) {
+  unsigned enabled=0;
+  if (!PE_parse_boot_argn("log-fb",&enabled,sizeof(enabled)) || !enabled) return;
   if (!log_fb) {
     const uint64_t base = PE_state.video.v_baseAddr, w = PE_state.video.v_width, rb = PE_state.video.v_rowBytes;
     if (!base || w < 1024 || PE_state.video.v_height < 16 || rb < w * 4 || rb > 65536) return;

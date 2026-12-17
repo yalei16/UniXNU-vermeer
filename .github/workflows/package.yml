@@ -184,6 +184,12 @@ jobs:
         # WindowServer never presents ([scanout prepare] calls=0). Treat the 32bpp GOP framebuffer as primary.
         run: python3 device/patches/display-primary.py device/package/LegacyDisplayProbe.cpp UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 
+      - name: preferred UI scale patch
+        # QuartzCore reads preferredUIScale from each TimingElements dictionary to derive HiDPI points from the
+        # native scanout; publish it from offline-legacy-unit-scale so macOS lays out 720x1600 points at 2x
+        # instead of 1440x3200 tiny points.
+        run: python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+
       - name: USB NCM interface association patch
         # Windows' in-box UsbNcm driver needs an IAD grouping the NCM control+data interfaces; add it to
         # the iBridgeBringup DeviceDescription in the prelink metadata emitter.
