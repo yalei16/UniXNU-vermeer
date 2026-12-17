@@ -69,6 +69,7 @@ volatile int native_legacy_unit_scale_status=-1;
 volatile uint32_t native_legacy_unit_scale_calls,native_legacy_chosen_scale,native_legacy_chosen_rotation;
 volatile uint32_t native_legacy_pm_stage,native_legacy_pm_calls,native_legacy_pm_callbacks,native_legacy_pm_ordinal;
 volatile int native_legacy_pm_status=-1;
+extern "C" void vc_progress_set(boolean_t enable,uint32_t vc_delay) __attribute__((weak_import));
 volatile uint32_t native_legacy_swap_validation_calls,native_legacy_swap_validation_result,native_legacy_swap_validation_reason;
 volatile uint64_t native_legacy_swap_request,native_legacy_swap_surface;
 volatile uint32_t native_legacy_transfer_calls;
@@ -259,7 +260,13 @@ extern "C" unsigned native_legacy_prepare_report(char *out,unsigned cap) {
     return at;
 }
 void native_legacy_swap_validation_observed(bool accepted,unsigned reason,const void *request,const void *surface) {
-    if(accepted)native_legacy_swap_stage(0);
+    if(accepted) {
+        // The compositor owns the panel now: stop the kernel's boot progress meter so its timer cannot
+        // keep drawing the progress block into the scanout buffer between compositor frames.
+        static bool progress_stopped;
+        if(!progress_stopped && vc_progress_set) { progress_stopped=true; vc_progress_set(0,0); }
+        native_legacy_swap_stage(0);
+    }
     if(accepted)native_legacy_swap_accepted_count=native_legacy_swap_accepted_count+1;
     else {native_legacy_swap_rejected_count=native_legacy_swap_rejected_count+1;recordRejectedSwap(reason,request,surface);}
     native_legacy_swap_validation_calls=native_legacy_swap_validation_calls+1;

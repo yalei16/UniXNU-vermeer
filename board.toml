@@ -242,7 +242,7 @@ ramdisk_max_bytes = 199229440
 # `tbnz w8, #0` while CADeviceIsVirtualized is set (vmm-present). The branch becomes a NOP as a fixup of signed text, applied when
 # the page passes code signing validation; a write into the mapped page (the plugin's former ca-fb-8bit) made the page invalid and
 # code signing killed WindowServer.
-"text_fixups" = ["dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5"]
+"text_fixups" = ["dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5", "dyld_shared_cache_arm64e.01,8958c,0000018bc0035fd6610040f9,0008408b0000018bc0035fd6", "dyld_shared_cache_arm64e.01,1490d0,0000018bc0035fd6610040f9,0008408b0000018bc0035fd6"]
 
 ["os_overrides"."macos-27.3-26C5035r"."payload"."install"]
 "title" = "Initialize macOS Data and boot"
@@ -253,11 +253,9 @@ ramdisk_max_bytes = 199229440
 ["os_overrides"."macos-27.3-26C5035r"."payload"."adt"]
 # T6050, the chip of Mac17,11.
 "chip_id" = "6050"
-# The K70 ADT declares one 2 GiB low range; the firmware map above it is
-# planted with modem/DSP carveouts. DarwinBoot must place the kernel window
-# inside that range, so this is 256 MiB (measured on the phone by the
-# community port). Raising it requires a larger DTS memory node, tested.
-"owned_memory_size" = "0x10000000"
+# The 6 GiB bootstrap window spans the high DRAM bank; DarwinBoot lists the
+# holes and firmware reservations so XNU skips them when creating VM pages.
+"owned_memory_size" = "0x180000000"
 "owned_memory_excluded_ranges" = 64
 # DarwinBoot records where the payload RAM disk and the entry's initrd buffer lie in the firmware's memory map
 # (sysctl kern.boot_payload_memory).
