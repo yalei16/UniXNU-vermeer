@@ -805,7 +805,7 @@ extern "C" uint32_t qcom_dwc3_config_state(void) {
         if (s) {
             v |= 4;
             const char *text = s->getCStringNoCopy();
-            if (text && strcmp(text, "standardBringup") == 0) v |= 8;
+            if (text && strcmp(text, "iBridgeBringup") == 0) v |= 8;
         }
     }
     if (gController->getProperty("DeviceDescription")) v |= 16;
@@ -877,8 +877,8 @@ extern "C" void qcom_dwc3_publish(void) {
         nub->setDeviceMemory(ranges);
         nub->setName("usb-drd0");
         nub->setProperty("bus-number", zero);
-        nub->setProperty("configuration-string", (void *)"standardBringup", 16);
-        nub->setProperty("ConfigurationType", "standardBringup");
+        nub->setProperty("configuration-string", (void *)"iBridgeBringup", 16);
+        nub->setProperty("ConfigurationType", "iBridgeBringup");
         // snps,dis-u1-entry-quirk, snps,dis-u2-entry-quirk.
         nub->setProperty("u1-init-disable", true);
         nub->setProperty("u2-init-disable", true);
@@ -888,7 +888,7 @@ extern "C" void qcom_dwc3_publish(void) {
         stage(10);
         QcomDwc3Xdci *controller = OSTypeAlloc(QcomDwc3Xdci);
         if (!controller || !controller->init()) {stage(-14); break;}
-        controller->setProperty("ConfigurationType", "standardBringup");
+        controller->setProperty("ConfigurationType", "iBridgeBringup");
         if (!controller->attach(nub)) {stage(-15); break;}
         const bool started = controller->start(nub);
         native_usb_stats[19] = started;

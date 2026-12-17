@@ -28,6 +28,9 @@ static void worker(void *, wait_result_t) {
         // The AppleUSBDeviceMux kext owns the AppleUSBMux device-function personality that the
         // IOUSBDeviceConfigurator standardBringup description needs; nothing else loads it on macOS.
         native_usb_stats[22] = (uint32_t)OSKextLoadKextWithIdentifier("com.apple.driver.AppleUSBDeviceMux");
+        // AppleUSBDeviceNCM is the plugin kext that owns the AppleUSBNCMControl/Data device-function
+        // personalities the iBridgeBringup configuration uses; load it too.
+        native_usb_stats[29] = (uint32_t)OSKextLoadKextWithIdentifier("com.apple.driver.AppleUSBDeviceNCM");
         // The same for host mode: Apple's xHCI driver and the USB host family below it.
         qcom_dwc3_host_load((int)OSKextLoadKextWithIdentifier("com.apple.driver.usb.AppleUSBXHCI"));
         void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
@@ -42,7 +45,7 @@ static void worker(void *, wait_result_t) {
                 if (mode == 2 || mode == 3) qcom_dwc3_diag(mode == 3);
                 else {
                     // Diagnostic counts for the [usb diag] row while the device role settles.
-                    IOSleep(2000);
+                    IOSleep(4000);
                     const char *names[] = {"IOUSBDeviceConfigurator", "IOUSBDeviceInterface", "AppleUSBDeviceMux",
                                            "IOUSBDeviceController", "IOUSBDeviceDevice"};
                     for (unsigned i = 0; i < 5; ++i) {
@@ -53,6 +56,16 @@ static void worker(void *, wait_result_t) {
                         if (it) it->release();
                         if (match) match->release();
                         native_usb_stats[23 + i] = count;
+                    }
+                    const char *ncmNames[] = {"AppleUSBNCMControl", "AppleUSBNCMData"};
+                    for (unsigned i = 0; i < 2; ++i) {
+                        OSDictionary *match = IOService::serviceMatching(ncmNames[i]);
+                        OSIterator *it = match ? IOService::getMatchingServices(match) : nullptr;
+                        uint32_t count = 0;
+                        while (it && it->getNextObject()) ++count;
+                        if (it) it->release();
+                        if (match) match->release();
+                        native_usb_stats[30 + i] = count;
                     }
                     native_usb_stats[28] = qcom_dwc3_config_state();
                 }

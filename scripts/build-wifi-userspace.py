@@ -90,6 +90,18 @@ job = {"Label": "org.unixnu.wifi.supplicant", "ProgramArguments": [
     "Umask": 0o77, "ProcessType": "Interactive"}
 # -s: warnings and errors go to syslog, so logd keeps them in its bounded store; no log file grows on Data.
 (out / "daemons/org.unixnu.wifi.supplicant.plist").write_bytes(plistlib.dumps(job))
+if macos:
+    # USB-C debug channel: bring up the NCM interface with a fixed address and expose a root shell on
+    # port 4444 through launchd's inetd compatibility (no extra executable, no trust-cache entry).
+    net = {"Label": "org.unixnu.usbdebug.net", "ProgramArguments": ["/bin/sh", "-c",
+           "for n in en1 en2 en3 en4; do ifconfig $n >/dev/null 2>&1 && ifconfig $n 10.0.0.2 netmask 255.255.255.0 up; done"],
+           "RunAtLoad": True, "StartInterval": 10, "UserName": "root", "ProcessType": "Background"}
+    (out / "daemons/org.unixnu.usbdebug.net.plist").write_bytes(plistlib.dumps(net))
+    tty = {"Label": "org.unixnu.usbdebug.tty", "ProgramArguments": ["/bin/sh"],
+           "RunAtLoad": True, "inetdCompatibility": {"Wait": False}, "UserName": "root",
+           "Sockets": {"Listeners": {"SockServiceName": "4444", "SockFamily": "IPv4",
+                                       "SockType": "stream", "SockProtocol": "TCP"}}}
+    (out / "daemons/org.unixnu.usbdebug.tty.plist").write_bytes(plistlib.dumps(tty))
 files = [path for name in ("bin", "etc/wifi", "daemons", "firmware") for path in sorted((out / name).rglob("*")) if path.is_file()]
 (out / "report.json").write_text(json.dumps({"built": True, "target": args.target,
     "cdhash": match[1], "hardware_verified": False, "firmware_prefix": firmware_prefix,
