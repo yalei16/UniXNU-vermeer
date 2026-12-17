@@ -48,7 +48,7 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
                 }
                 OSSafeReleaseNULL(xml);
             }
-            IOLog("NativeLegacyDisplay: preferredUIScale=%u published=%d\n",uiScale,publishedTimings?1:0);
+            IOLog("NativeLegacyDisplay: preferredUIScale=%u published=%d\\n",uiScale,publishedTimings?1:0);
             done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
                  setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
             OSSafeReleaseNULL(publishedTimings);'''
