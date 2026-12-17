@@ -187,7 +187,7 @@ jobs:
       - name: USB NCM interface association patch
         # Windows' in-box UsbNcm driver needs an IAD grouping the NCM control+data interfaces; add it to
         # the iBridgeBringup DeviceDescription in the prelink metadata emitter.
-        run: python3 device/patches/usb-ncm-iad.py UniXNU/kits/XnuPrelink/emit_prelink.py
+        run: python3 device/patches/usb-ncm-iad.py UniXNU/kits/XnuPrelink/fileset_emit.py
 
       - name: adreno vermeer GMU delta patch
         # vermeer's GMU window is 0x3d68000 (dts/vermeer.dts), not sheng's 0x3d6a000: the GMU offsets derived from
