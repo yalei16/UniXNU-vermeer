@@ -41,7 +41,14 @@ static const char lite_jobs[]=
  // Advice and statistics services with nothing to advise on here (untagged-3f2bd680: PerfPowerServices alone held 1.8 of 7 CPUs while it
  // wrote its power database, BackgroundShortcutRunner 0.3 to 0.5 all boot, duetexpertd 0.17 in Safari). Temporarily disabled to measure.
  "com.apple.PerfPowerServices,com.apple.PerfPowerServicesExtended,com.apple.perfpowermetricd,com.apple.siriinferenced,"
- "com.apple.siriknowledged,com.apple.siriactionsd,com.apple.duetexpertd,com.apple.modelcatalogd";
+ "com.apple.siriknowledged,com.apple.siriactionsd,com.apple.duetexpertd,com.apple.modelcatalogd,"
+ // Background indexing, update/asset download and crash/telemetry writers: mds/mds_stores index the whole Data volume for minutes,
+ // softwareupdated/mobileassetd extracted an update after Wi-Fi came up (STExtractionService ~90% of a core), cloudd kept opening
+ // background sessions, and spindump/ReportMemoryException ran while the system was already loaded.
+ "com.apple.metadata.mds,com.apple.metadata.mds.index,com.apple.metadata.mds.scan,"
+ "com.apple.mobile.softwareupdated,com.apple.softwareupdated,com.apple.mobileassetd,com.apple.cloudd,"
+ "com.apple.ReportMemoryException,com.apple.ReportSystemMemory,com.apple.ReportCrash.Root,"
+ "com.apple.spindump,com.apple.rtcreportingd";
 // The board's always-on switches (pexpert/gen/bootargs.c reads them after the command line, which wins), so the boot loader's line,
 // at most 1000 bytes, carries only what changes between images: the staged system apps' view over /Applications (their icons), the
 // data-protection class kept on the unencrypted Data volume (PosterBoard's wallpaper store), and the camera daemon off (no camera:

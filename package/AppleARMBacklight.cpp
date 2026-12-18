@@ -67,6 +67,8 @@ IOInterruptEventSource *volatile gInbox;
 volatile uint64_t gRequest;
 // 1 while the keyboard cover's lid is closed (sheng_backlight_lid): the level written to the panel is none (LidClamshell.h).
 volatile uint32_t gLidClosed;
+// 1 while the power key has blanked the panel (sheng_backlight_power_toggle): the hardware is written 0 while the published level stays.
+volatile uint32_t gPowerBlanked;
 // The lid timer of the running service, armed by sheng_backlight_lid to apply the lid on the work loop.
 IOTimerEventSource *volatile gLidTimer;
 // 1 from the system's will-sleep notification (macOS platform sleep) until the display shows frames again after the wake
@@ -297,7 +299,8 @@ class ShengBacklight : public IOService {
     }
 #endif
     void setLevel(uint32_t value) {
-        target = lid_backlight_level(value, lid_backlight_dark(__atomic_load_n(&gLidClosed, __ATOMIC_ACQUIRE) != 0,
+        target = lid_backlight_level(value, lid_backlight_dark(__atomic_load_n(&gLidClosed, __ATOMIC_ACQUIRE) != 0 ||
+                                                              __atomic_load_n(&gPowerBlanked, __ATOMIC_ACQUIRE) != 0,
                                                               __atomic_load_n(&gSystemAsleep, __ATOMIC_ACQUIRE) != 0));
         kick(0); kick(1);
         armTick();
@@ -443,8 +446,8 @@ class ShengBacklight : public IOService {
         publish(level);
         registerService();
         native_backlight_stats[0] = impersonated ? 4 : 3;
-        // A lid closed before the service was up: the panel goes dark now, with the level read kept as the one shown.
-        if (__atomic_load_n(&gLidClosed, __ATOMIC_ACQUIRE)) setLevel(level);
+        // A lid closed or the panel blanked before the service was up: the panel goes dark now, with the level read kept as the one shown.
+        if (__atomic_load_n(&gLidClosed, __ATOMIC_ACQUIRE) || __atomic_load_n(&gPowerBlanked, __ATOMIC_ACQUIRE)) setLevel(level);
     }
 public:
     bool startBacklight(const bool usable[2]) {
@@ -544,6 +547,17 @@ extern "C" void sheng_backlight_lid(bool closed) {
     __atomic_store_n(&gLidClosed, closed ? 1u : 0u, __ATOMIC_RELEASE);
     IOLog("sheng backlight: lid %s, panel %s\n", closed ? "closed" : "open", closed ? "dark" : "back to its level");
     if (IOTimerEventSource *timer = gLidTimer) timer->setTimeoutUS(1);
+}
+
+// The power key on a board without a keybag passcode (ButtonProbe.cpp): blank or restore the panel without a display power notification,
+// which loginwindow would turn into an immediate screen lock that touch cannot unlock. The published brightness and CoreBrightness are
+// left alone; the work loop writes the level, dark or back to the level asked for, so this never waits.
+extern "C" int sheng_backlight_power_toggle(void) {
+    const uint32_t blanked = !__atomic_load_n(&gPowerBlanked, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&gPowerBlanked, blanked, __ATOMIC_RELEASE);
+    IOLog("sheng backlight: power key %s\n", blanked ? "blanks the panel" : "restores the panel");
+    if (IOTimerEventSource *timer = gLidTimer) timer->setTimeoutUS(1);
+    return (int)blanked;
 }
 
 // Called by BacklightProbe.cpp once this file's classes are registered (its static initializer runs between preModLoad and postModLoad).
