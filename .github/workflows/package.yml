@@ -206,6 +206,12 @@ jobs:
         # client views with the default cacheable mode.
         run: python3 device/patches/adreno-pool-coherent.py UniXNU/drivers/Adreno740/NativeAdrenoPool.h UniXNU/drivers/Adreno740/NativeAdrenoPool.cpp UniXNU/drivers/Adreno740/NativeAdrenoMemory.cpp UniXNU/drivers/Adreno740/NativeAdrenoPublish.cpp
 
+      - name: adreno pool scrub patch
+        # Pool pages are outside kernel DRAM, so their run mapping is Device/write-combined and bzero's dc zva
+        # raises an alignment fault (boot-91h panic at _bzero+0x48 from NativeAdrenoPoolScrub+0x1f4). Clear with
+        # plain 64-bit stores instead.
+        run: python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
