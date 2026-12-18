@@ -464,9 +464,9 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     native_legacy_unit_scale_calls=native_legacy_unit_scale_calls+1;native_legacy_unit_scale_status=1;
     unsigned phase=0;PE_parse_boot_argn("offline-legacy-phase",&phase,sizeof(phase));
     PE_Video video={};
-    // The value is the UI scale: logical points = actual scanout pixels / scale (1..3). It changes
+    // The value is the UI scale: logical points = actual scanout pixels / scale (1..4). It changes
     // only the published display-scale; the scanout copy still moves one actual pixel per pixel.
-    if(enabled<1 || enabled>3 || phase!=4 || unitScaleChosen || PE_current_console(&video) ||
+    if(enabled<1 || enabled>4 || phase!=4 || unitScaleChosen || PE_current_console(&video) ||
        video.v_width!=width || video.v_height!=height || video.v_rotate ||
        mapping->getPhysicalAddress()!=video.v_baseAddr)return false;
     // Explicit offline UI policy: `enabled` actual GOP scanout pixels per logical
@@ -681,11 +681,11 @@ void native_legacy_display_late_probe(void) {
         if(nub && memory && ranges && parent && nub->init()) {
             ranges->setObject(memory);nub->setDeviceMemory(ranges);nub->setName("NativeGOPFramebuffer");
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            // macOS: the panel's density (12.4 inch, 3048 x 2032: 294 dots per inch), which the framebuffer reports as its dot pitch
+            // macOS: the K70 panel's density (6.67 inch, 1440 x 3200: 526 dots per inch), which the framebuffer reports as its dot pitch
             // and turns into the display's physical size. Without one WindowServer saw a 0 x 0 inch panel and made the unscaled
-            // 3048 x 2032 mode the default (macOS run40); with it the default is the 2x mode, 1524 x 1016 points.
+            // mode the default; sheng's 294 printed a 2x (720 x 1600) default on this panel, so the default must come from the real density.
             {
-                const uint32_t dotsPerInch=294;
+                const uint32_t dotsPerInch=526;
                 if(OSData *pitch=OSData::withBytes(&dotsPerInch,sizeof(dotsPerInch))){nub->setProperty("dot-pitch",pitch);pitch->release();}
             }
 #endif

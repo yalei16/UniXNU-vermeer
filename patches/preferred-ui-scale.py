@@ -1,17 +1,24 @@
 """Publish preferredUIScale on the timing element so macOS lays out larger HiDPI points on the native scanout.
 
-QuartzCore's WindowServer IOMFBDisplay reads preferredUIScale from each TimingElements dictionary
-(windowserver-iomfb-display.cpp: CFDictionaryGetValue(timing, CFSTR("preferredUIScale"))) and stores it
-on the CADisplayMode. NativeLegacyDisplay publishes TimingElements as IOAVVideoTimingElement objects
-without that Apple-driver-only key, so WindowServer keeps scale 1 at 1440x3200 points. Re-serialize the
-timing array through the IOKit XML codec, add preferredUIScale from offline-legacy-unit-scale (2 by
-default on vermeer) to each timing dictionary, and publish that array as TimingElements. The native
-scanout surface stays 1440x3200; only the point size QuartzCore derives from it changes.
+QuartzCore's WindowServer IOMFBDisplay reads preferredUIScale from its timing/display attribute dictionaries
+(windowserver-iomfb-display.cpp) and stores it on the CADisplayMode. NativeLegacyDisplay publishes
+TimingElements as IOAVVideoTimingElement objects without that Apple-driver-only key, so WindowServer keeps
+the unscaled points. Add preferredUIScale from offline-legacy-unit-scale to DisplayAttributes, and also
+re-serialize the timing array through the IOKit XML codec to add it to each timing dictionary when the
+elements serialize as dictionaries. The native scanout surface stays 1440x3200; only the point size
+QuartzCore derives from it changes.
 
     python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 """
 import sys
 from pathlib import Path
+
+ATTRIBUTES_ANCHOR = '        OSObject *timing=native_legacy_ioav_timing(timingData,2,4);'
+ATTRIBUTES_REPLACEMENT = '''        unsigned uiScale=1;PE_parse_boot_argn("offline-legacy-unit-scale",&uiScale,sizeof(uiScale));
+        if(uiScale<1 || uiScale>4)uiScale=1;
+        OSObject *timing=native_legacy_ioav_timing(timingData,2,4);'''
+ATTRIBUTE_KEY_OLD = '!putNumber(attributes,"ContinuousFrequencySupport",3) ||'
+ATTRIBUTE_KEY_NEW = '!putNumber(attributes,"ContinuousFrequencySupport",3) || !putNumber(attributes,"preferredUIScale",uiScale) ||'
 
 INCLUDE_ANCHOR = '#include <libkern/c++/OSNumber.h>'
 INCLUDES = [
@@ -23,9 +30,10 @@ INCLUDES = [
 
 PROPERTY_OLD = '            done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&\n                 setProperty("TimingElements",timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);'
 
+# The timing dictionary patch below only applies when IOAVVideoTimingElement serializes as an OSDictionary;
+# also set preferredUIScale on DisplayAttributes (the IOMFB display attributes dictionary) so QuartzCore's
+# IOMFBDisplay reads the requested point scale either way.
 PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
-            unsigned uiScale=1;PE_parse_boot_argn("offline-legacy-unit-scale",&uiScale,sizeof(uiScale));
-            if(uiScale<1 || uiScale>4)uiScale=1;
             if(uiScale>1 && timings) {
                 OSSerialize *xml=OSSerialize::withCapacity(16384);
                 if(xml && timings->serialize(xml)) {
@@ -60,6 +68,12 @@ def patch(path):
     if INCLUDE_ANCHOR not in s:
         raise SystemExit(f'{path}: include anchor missing')
     s = s.replace(INCLUDE_ANCHOR, INCLUDE_ANCHOR + '\n' + '\n'.join(INCLUDES), 1)
+    if s.count(ATTRIBUTES_ANCHOR) != 1:
+        raise SystemExit(f'{path}: timing anchor count {s.count(ATTRIBUTES_ANCHOR)}')
+    s = s.replace(ATTRIBUTES_ANCHOR, ATTRIBUTES_REPLACEMENT, 1)
+    if s.count(ATTRIBUTE_KEY_OLD) != 1:
+        raise SystemExit(f'{path}: attributes key anchor count {s.count(ATTRIBUTE_KEY_OLD)}')
+    s = s.replace(ATTRIBUTE_KEY_OLD, ATTRIBUTE_KEY_NEW, 1)
     if s.count(PROPERTY_OLD) != 1:
         raise SystemExit(f'{path}: publishDisplayAttributes anchor count {s.count(PROPERTY_OLD)}')
     s = s.replace(PROPERTY_OLD, PROPERTY_NEW, 1)
