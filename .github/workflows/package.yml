@@ -200,6 +200,12 @@ jobs:
         # the GPU register dwords subtract 0x68000, not 0x6a000 (GMU_ALWAYS_ON_COUNTER, AHB fence status).
         run: python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
 
+      - name: adreno pool coherent patch
+        # macOS's built-in gpu-owned-coherent=1 makes every owned BO cacheable and WB-IS for the GPU. The pool only
+        # accepted write-combined BOs (539 kind fallbacks, served 0); let coherent BOs take its pages and map their
+        # client views with the default cacheable mode.
+        run: python3 device/patches/adreno-pool-coherent.py UniXNU/drivers/Adreno740/NativeAdrenoPool.h UniXNU/drivers/Adreno740/NativeAdrenoPool.cpp UniXNU/drivers/Adreno740/NativeAdrenoMemory.cpp UniXNU/drivers/Adreno740/NativeAdrenoPublish.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
