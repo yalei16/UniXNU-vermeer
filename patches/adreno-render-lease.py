@@ -15,12 +15,8 @@ anchor = 'extern "C" {volatile uint32_t native_adreno_submit_ibs[4];}'
 decl = anchor + '\nextern "C" void sheng_sched_note_gpu_client_thread(void) __attribute__((weak_import));'
 assert anchor in text, "Adreno submit counter anchor missing"
 text = text.replace(anchor, decl, 1)
-needle = (
-    "IOReturn NativeAdrenoSubmit::submit(NativeAdrenoVm *vm,const NativeAdrenoSubmitBuffer *buffers,size_t count,\n"
-    "    uint64_t queue,uint32_t *fence,const NativeAdrenoRingClock *clock,const NativeAdrenoSubmitManifest *manifest)\n"
-    "{\n"
-)
-assert needle in text, "Adreno submit entry anchor missing"
-text = text.replace(needle, needle + "    if (&sheng_sched_note_gpu_client_thread) sheng_sched_note_gpu_client_thread();\n", 1)
+needle = "    const bool is_ws=next_is_ws_;next_is_ws_=false;\n"
+assert needle in text, "Adreno submit owner anchor missing"
+text = text.replace(needle, needle + "    if (!is_ws && &sheng_sched_note_gpu_client_thread) sheng_sched_note_gpu_client_thread();\n", 1)
 path.write_text(text)
 print("render lease hook installed")
