@@ -258,6 +258,30 @@ jobs:
         # Feed the sheng Prime X3/WindowServer scheduler the submitting GPU client thread (250 ms lease).
         run: python3 device/patches/adreno-render-lease.py UniXNU/drivers/Adreno740/NativeAdrenoSubmit.cpp
 
+      - name: AdrenoMetal compositor worker scheduling
+        # AdrenoMetal a28c12ee runs the render server's runtime workers at the
+        # encoder's interactive scheduling class (and avoids a caller-held
+        # command-buffer monitor deadlock), so WindowServer's
+        # wait_until_scheduled does not stall behind default-priority work.
+        # The newer bridge needs the 0096 consumer worker-start runtime patch.
+        run: |
+          cd UniXNU/drivers/AdrenoMetal
+          git fetch --depth 1 origin a28c12ee2abee7ad6297c43f54a2629a6c3c33d1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a28c12ee2abee7ad6297c43f54a2629a6c3c33d1
+          # A clean checkout at a newer commit is reset to the core gitlink by
+          # unixnu's recursive submodule update; a tracked edit makes it local.
+          printf '\n' >> README.md
+          cd ../../..
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path('UniXNU/scripts/build-adreno-metal-bridge.py')
+          s = p.read_text()
+          old = "    '0014-runtime-m65-compact-descriptor-pool-and-slabs.patch',\n"
+          assert old in s and '0096-consumer-worker-start.patch' not in s
+          p.write_text(s.replace(old, old + "    '0096-consumer-worker-start.patch',\n", 1))
+          EOF
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
