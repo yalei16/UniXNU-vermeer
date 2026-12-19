@@ -254,6 +254,10 @@ jobs:
         # plain 64-bit stores instead.
         run: python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp
 
+      - name: adreno render lease hook
+        # Feed the sheng Prime X3/WindowServer scheduler the submitting GPU client thread (250 ms lease).
+        run: python3 device/patches/adreno-render-lease.py UniXNU/drivers/Adreno740/NativeAdrenoSubmit.cpp
+
       - name: Homebrew cache
         uses: actions/cache/restore@v4
         with:
