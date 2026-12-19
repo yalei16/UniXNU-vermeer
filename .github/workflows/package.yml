@@ -204,8 +204,9 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
-      - name: 12 GiB owned memory ADT limit
-        # Pinned UniXNU validates owned_memory_size against 8 GiB; the K70 has 16 GiB and the 12 GiB window is 0x300000000.
+      - name: 12 GiB owned memory build limits
+        # Pinned UniXNU build validator and its DarwinBoot submodule both cap the requested window at 8 GiB;
+        # the K70 has 16 GiB and the 12 GiB window is 0x300000000. DarwinBoot already uses u64 throughout.
         run: |
           python3 - UniXNU/scripts/unixnu/devicetree.py <<'PY'
           import sys
@@ -214,6 +215,15 @@ jobs:
           old = 'if not 0x10000000 <= size <= 0x200000000 or size % 0x200000:\n            raise Error(\'Owned memory must be 256 MiB to 8 GiB in 2 MiB steps\')'
           new = 'if not 0x10000000 <= size <= 0x400000000 or size % 0x200000:\n            raise Error(\'Owned memory must be 256 MiB to 16 GiB in 2 MiB steps\')'
           assert old in s, 'owned memory limit anchor missing'
+          p.write_text(s.replace(old, new, 1))
+          PY
+          python3 - UniXNU/drivers/DarwinBoot/DarwinBootPkg/Driver/WindowSize.h <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1]); s = p.read_text()
+          old = 'size <= 0x200000000ULL'
+          new = 'size <= 0x400000000ULL'
+          assert old in s, 'DarwinBoot window limit anchor missing'
           p.write_text(s.replace(old, new, 1))
           PY
 
