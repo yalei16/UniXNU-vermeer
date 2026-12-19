@@ -348,3 +348,23 @@ extern "C" unsigned sheng_thermal_level_row(char *row, unsigned size) {
     if (!native_thermal_level_state || !row || size < 2) return 0;
     return thermal_level_row(row, size, native_thermal_level_state, &gLevel, &gUse);
 }
+
+// Vermeer core-pin compatibility: pinned UniXNU 47657585 lacks these newer sheng hooks.
+// Bright-screen save, idle L3 and thermal policy stay active; optional panel-off parking and GPU-render hints stay neutral.
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+extern "C" {
+volatile uint32_t native_legacy_panel_off = 0;
+volatile uint32_t sheng_power_mode = 0;
+volatile uint32_t sheng_sched_low_power = 0;
+volatile uint32_t sheng_gpu_busy_pm = 0;
+void sheng_wifi_awdl_panel_power(int) {}
+bool sheng_sched_has_active_gpu_render(void) { return false; }
+uint32_t sheng_sched_cpu_running_role(int) { return 0; }
+void armcpu_psci_set_parked_mask(uint32_t) {}
+int armcpu_spi_park_to_boot(int) { return -1; }
+extern volatile uint32_t native_adreno_method_stats[20][4] __attribute__((weak_import));
+uint32_t native_adreno_submit_count(void) {
+    return &native_adreno_method_stats ? native_adreno_method_stats[5][0] + native_adreno_method_stats[19][0] + native_adreno_method_stats[21][0] : 0;
+}
+}
+#endif
