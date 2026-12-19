@@ -1,4 +1,5 @@
 # Board patch paths for xnu-12377, one per line in application order.
+arm64-ui-critical-tg-ageout.patch
 vermeer-jetsam-thread-wake-guard.patch
 vermeer-framebuffer-console.patch
 vermeer-mountroot-diagnostic.patch
