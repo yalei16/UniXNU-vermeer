@@ -237,35 +237,16 @@ jobs:
         # the iBridgeBringup DeviceDescription in the prelink metadata emitter.
         run: python3 device/patches/usb-ncm-iad.py UniXNU/kits/XnuPrelink/fileset_emit.py
 
-      - name: adreno vermeer GMU delta patch
-        # vermeer's GMU window is 0x3d68000 (dts/vermeer.dts), not sheng's 0x3d6a000: the GMU offsets derived from
-        # the GPU register dwords subtract 0x68000, not 0x6a000 (GMU_ALWAYS_ON_COUNTER, AHB fence status).
-        run: python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
-
-      - name: adreno pool coherent patch
-        # macOS's built-in gpu-owned-coherent=1 makes every owned BO cacheable and WB-IS for the GPU. The pool only
-        # accepted write-combined BOs (539 kind fallbacks, served 0); let coherent BOs take its pages and map their
-        # client views with the default cacheable mode.
-        run: python3 device/patches/adreno-pool-coherent.py UniXNU/drivers/Adreno740/NativeAdrenoPool.h UniXNU/drivers/Adreno740/NativeAdrenoPool.cpp UniXNU/drivers/Adreno740/NativeAdrenoMemory.cpp UniXNU/drivers/Adreno740/NativeAdrenoPublish.cpp
-
-      - name: adreno pool scrub patch
-        # Pool pages are outside kernel DRAM, so their run mapping is Device/write-combined and bzero's dc zva
-        # raises an alignment fault (boot-91h panic at _bzero+0x48 from NativeAdrenoPoolScrub+0x1f4). Clear with
-        # plain 64-bit stores instead.
-        run: python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp
-
-      - name: adreno render lease hook
-        # Feed the sheng Prime X3/WindowServer scheduler the submitting GPU client thread (250 ms lease).
-        run: python3 device/patches/adreno-render-lease.py UniXNU/drivers/Adreno740/NativeAdrenoSubmit.cpp
-
-      - name: AdrenoMetal compositor worker scheduling
-        # AdrenoMetal a28c12ee runs the render server's runtime workers at the
-        # encoder's interactive scheduling class (and avoids a caller-held
-        # command-buffer monitor deadlock), so WindowServer's
-        # wait_until_scheduled does not stall behind default-priority work.
-        # The newer bridge needs the 0096 consumer worker-start runtime patch.
+      - name: Adreno driver pins
+        # Adreno740 0bd6c5e: coherent imports, unlocked retire, batched cache maintenance and the native render-sched hook.
+        # AdrenoMetal a28c12ee: interactive WindowServer runtime workers (needs the 0096 worker-start runtime patch).
         run: |
-          cd UniXNU/drivers/AdrenoMetal
+          cd UniXNU/drivers/Adreno740
+          git fetch --depth 1 origin 0bd6c5e4528833401bd635224862c3f111587866
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 0bd6c5e4528833401bd635224862c3f111587866
+          printf '\n' >> README.md
+          cd ../AdrenoMetal
           git fetch --depth 1 origin a28c12ee2abee7ad6297c43f54a2629a6c3c33d1
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = a28c12ee2abee7ad6297c43f54a2629a6c3c33d1
@@ -281,6 +262,17 @@ jobs:
           assert old in s and '0096-consumer-worker-start.patch' not in s
           p.write_text(s.replace(old, old + "    '0096-consumer-worker-start.patch',\n", 1))
           EOF
+
+      - name: adreno vermeer GMU delta patch
+        # vermeer's GMU window is 0x3d68000 (dts/vermeer.dts), not sheng's 0x3d6a000: the GMU offsets derived from
+        # the GPU register dwords subtract 0x68000, not 0x6a000 (GMU_ALWAYS_ON_COUNTER, AHB fence status).
+        run: python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
+
+      - name: adreno pool scrub patch
+        # Pool pages are outside kernel DRAM, so their run mapping is Device/write-combined and bzero's dc zva
+        # raises an alignment fault (boot-91h panic at _bzero+0x48 from NativeAdrenoPoolScrub+0x1f4). Clear with
+        # plain 64-bit stores instead.
+        run: python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp
 
       - name: Homebrew cache
         uses: actions/cache/restore@v4
