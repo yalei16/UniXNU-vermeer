@@ -190,6 +190,20 @@ jobs:
         # instead of 1440x3200 tiny points.
         run: python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 
+      - name: 4K bootstrap capacity for 12 GiB owned window
+        # The upstream 16-page pool maps at most 6 GiB. 12 GiB needs two roots plus up to 13 L2 pages per mapping tree;
+        # keep the same exhaustion guard in start.s and give the pool 40 pages.
+        run: |
+          python3 - UniXNU/patches/xnu-12377/native-4k-bootstrap-capacity.patch <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1]); s = p.read_text()
+          old = '#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 16)'
+          new = '#define BOOTSTRAP_TABLE_SIZE (ARM_PGBYTES * 40)'
+          assert old in s, 'bootstrap capacity anchor missing'
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: native display power blank
         # The K70 has no controllable backlight; blank the scanout inside NativeLegacyDisplay instead and retire swaps
         # without copying while blanked. ButtonProbe invokes native_legacy_power_blank_toggle on the physical power key.
