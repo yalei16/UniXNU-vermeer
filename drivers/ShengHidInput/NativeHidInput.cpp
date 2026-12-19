@@ -264,6 +264,8 @@ class NativeHidInput : public IOHIDDevice {
     // (Digitizer/Touch Screen) and the Built-In flag, which a combined keyboard-first descriptor would not provide.
     bool touchOnly=false;
     bool touchMouse=false;
+    bool lastMouseDown=false;
+    unsigned lastMouseX=0,lastMouseY=0;
     bool eventDriverFound=false;
     IOReturn submitReport(IOMemoryDescriptor *report) {
 #if defined(NATIVE_HID_SOURCE_API) && NATIVE_HID_SOURCE_API
@@ -358,8 +360,10 @@ class NativeHidInput : public IOHIDDevice {
         __asm__ volatile("dmb ish":::"memory");
         if(native_touch_seq!=before)return;
         self->lastSeq=before;
-        unsigned px=0,py=0;
-        if(down){px=transformCoordinate(x,30480);py=transformCoordinate(y,20320);}
+        if(!down && !self->lastMouseDown)return;   // empty panel frames: stay silent until a contact actually starts
+        self->lastMouseDown=down;
+        unsigned px=self->lastMouseX,py=self->lastMouseY;
+        if(down){px=transformCoordinate(x,30480);py=transformCoordinate(y,20320);self->lastMouseX=px;self->lastMouseY=py;}
         unsigned char report[5]={(unsigned char)(down?1:0),(unsigned char)px,(unsigned char)(px>>8),(unsigned char)py,(unsigned char)(py>>8)};
         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
         IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
