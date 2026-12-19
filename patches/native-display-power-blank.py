@@ -38,7 +38,12 @@ if MARK not in s:
         "    for(;i<n;++i)dst[i]=src[i];\n"
         "}\n",
     )
-    # Keep the display pointer once the primary service is up.
+    # Keep the display pointer once the primary service is up (startDisplay logs this after the parent start; also set it here).
+    sub(
+        "                valid=native_legacy_gop_mapping_observed(this,bootMapping,width,height);\n",
+        "                valid=native_legacy_gop_mapping_observed(this,bootMapping,width,height);\n"
+        "                if(valid && primary)__atomic_store_n(&nativeLegacyPowerBlankDisplay,this,__ATOMIC_RELEASE);\n",
+    )
     sub(
         "        IOLog(\"NativeLegacyDisplay: startDisplay primary=%d bootMapping=%d\\n\", primary?1:0, bootMapping!=nullptr);\n",
         "        IOLog(\"NativeLegacyDisplay: startDisplay primary=%d bootMapping=%d\\n\", primary?1:0, bootMapping!=nullptr);\n"

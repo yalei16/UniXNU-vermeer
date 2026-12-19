@@ -63,6 +63,16 @@ static const unsigned char touchDescriptor[]={
     0x09,0x54,0x75,0x08,0x95,0x01,0x15,0x00,0x26,0xff,0x00,0x81,0x02,0xc0
 };
 #define TOUCH_FINGERS 10
+// Optional touch-as-mouse mode (boot argument touch-mouse=1): a generic absolute pointer instead of a direct-touch digitizer.
+// The K70 touchscreen drag path on macOS 27 runs every frame through BKHIDDirectTouchEventProcessor and the Swift Gestures
+// recognizers; presenting one finger as a standard mouse gives the pointer the normal cursor/click path (button bit 0, X/Y 0..32767).
+static const unsigned char mouseDescriptor[]={
+    0x05,0x01,0x09,0x02,0xa1,0x01,0x09,0x01,0xa1,0x00,
+    0x05,0x09,0x19,0x01,0x29,0x03,0x15,0x00,0x25,0x01,0x95,0x03,0x75,0x01,0x81,0x02,
+    0x95,0x01,0x75,0x05,0x81,0x03,
+    0x05,0x01,0x09,0x30,0x09,0x31,0x15,0x00,0x26,0xff,0x7f,0x75,0x10,0x95,0x02,0x81,0x02,
+    0xc0,0xc0
+};
 // Edge contacts (int-163). A contact that starts within ~3 mm of a panel edge carries kIOHIDDigitizerEventFromEdgeTip (0x800) in its
 // finger events' event mask for its whole life, as Apple's multitouch stack reports it (MultitouchHID). UIKit derives UITouch's edge
 // type from that bit alone (_UIEventHIDTouchEdgeTypeForHIDEvent: 0x800/0x1000/0x2000/0x40000 -> 1..4), and every screen-edge
@@ -253,6 +263,7 @@ class NativeHidInput : public IOHIDDevice {
     // The digitizer is a separate service from the keyboard: backboardd matches digitizers by primary usage page/usage
     // (Digitizer/Touch Screen) and the Built-In flag, which a combined keyboard-first descriptor would not provide.
     bool touchOnly=false;
+    bool touchMouse=false;
     bool eventDriverFound=false;
     IOReturn submitReport(IOMemoryDescriptor *report) {
 #if defined(NATIVE_HID_SOURCE_API) && NATIVE_HID_SOURCE_API
@@ -283,6 +294,7 @@ class NativeHidInput : public IOHIDDevice {
     void touchSend() {
         NativeHidInput *self=this;
         if(!self->hasEventDriverCached())return;
+        if(self->touchMouse) {self->mouseSend();return;}
         uint32_t before=native_touch_seq;
         if((before&1) || before==self->lastSeq)return;
         __asm__ volatile("dmb ish":::"memory");
@@ -332,6 +344,29 @@ class NativeHidInput : public IOHIDDevice {
         native_hid_input_observed(6,result);
         native_touch_hid_reports=native_touch_hid_reports+1;
     }
+    // One finger as an absolute mouse report: bit 0 = left button, X/Y little-endian 0..32767.
+    void mouseSend() {
+        NativeHidInput *self=this;
+        if(!self->hasEventDriverCached())return;
+        uint32_t before=native_touch_seq;
+        if((before&1) || before==self->lastSeq)return;
+        __asm__ volatile("dmb ish":::"memory");
+        unsigned count=native_touch_count;if(count>TOUCH_FINGERS)count=TOUCH_FINGERS;
+        const bool down=count>0;
+        int x=0,y=0;
+        if(down){x=native_touch_xs[0];y=native_touch_ys[0];}
+        __asm__ volatile("dmb ish":::"memory");
+        if(native_touch_seq!=before)return;
+        self->lastSeq=before;
+        unsigned px=0,py=0;
+        if(down){px=transformCoordinate(x,30480);py=transformCoordinate(y,20320);}
+        unsigned char report[5]={(unsigned char)(down?1:0),(unsigned char)px,(unsigned char)(px>>8),(unsigned char)py,(unsigned char)(py>>8)};
+        IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+        IOReturn result=buffer?self->submitReport(buffer):kIOReturnNoMemory;
+        OSSafeReleaseNULL(buffer);
+        native_hid_input_observed(6,result);
+        native_touch_hid_reports=native_touch_hid_reports+1;
+    }
     // The button driver's thread calls buttonsNotify on every change of the pressed set.
     static void buttonsNotify(void *context,uint32_t mask) {
         NativeHidInput *self=static_cast<NativeHidInput *>(context);
@@ -352,7 +387,7 @@ class NativeHidInput : public IOHIDDevice {
         if(!eventDriverFound) {
             IORegistryEntry *driver=eventDriver(this,4);
             eventDriverFound=driver!=nullptr;
-            if(driver && (touchEnabled || touchOnly))edge::install(driver);
+            if(driver && (touchEnabled || touchOnly) && !touchMouse)edge::install(driver);
         }
         return eventDriverFound;
     }
@@ -392,12 +427,13 @@ class NativeHidInput : public IOHIDDevice {
         else {self->down=false;source->setTimeoutMS(1000);}
     }
 public:
-    void setTouchOnly() {touchOnly=true;}
+    void setTouchOnly() {touchOnly=true;unsigned mouse=0;if(PE_parse_boot_argn("touch-mouse",&mouse,sizeof(mouse)) && mouse==1)touchMouse=true;}
     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
-    OSString *newTransportString() const override {return OSString::withCString(touchOnly?"SPI":"Virtual");}
-    OSString *newProductString() const override {return OSString::withCString(touchOnly?"Offline touch digitizer":"Offline HID input probe");}
+    OSString *newTransportString() const override {return OSString::withCString(touchMouse?"Virtual":(touchOnly?"SPI":"Virtual"));}
+    OSString *newProductString() const override {return OSString::withCString(touchMouse?"Offline touch mouse":(touchOnly?"Offline touch digitizer":"Offline HID input probe"));}
     IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override {
         if(!out)return kIOReturnBadArgument;
+        if(touchMouse)return (*out=IOBufferMemoryDescriptor::withBytes(mouseDescriptor,sizeof(mouseDescriptor),kIODirectionNone))?kIOReturnSuccess:kIOReturnNoMemory;
         unsigned char combined[sizeof(descriptor)+sizeof(touchDescriptor)];
         size_t size;
         if(touchOnly){size=sizeof(touchDescriptor);memcpy(combined,touchDescriptor,size);}
@@ -446,15 +482,18 @@ public:
         if(!setProperty("HIDDefaultBehavior",true))return false;
         unsigned touch=0;
         touchEnabled=PE_parse_boot_argn("touch-hid",&touch,sizeof(touch)) && touch==1;
+        unsigned mouse=0;
+        const bool mouseArg=PE_parse_boot_argn("touch-mouse",&mouse,sizeof(mouse)) && mouse==1;
+        if(mouseArg){if(touchOnly)touchMouse=true;else touchEnabled=false;}
         // DigitizerCollectionDispatch: IOHIDEventDriver (setDigitizerProperties) reads it up the service plane and then sends each
         // report's fingers as one digitizer collection with a child per finger. Without it a touch screen gets one event per finger,
         // and backboardd takes each as the whole touch set, so no two fingers are ever down together for UIKit (no pinch, no
         // multi-finger or system gestures).
-        if(touchOnly||touchEnabled){setProperty("Built-In",true);setProperty("DisplayIntegrated",true);setProperty("DigitizerCollectionDispatch",true);}
+        if((touchOnly||touchEnabled)&&!touchMouse){setProperty("Built-In",true);setProperty("DisplayIntegrated",true);setProperty("DigitizerCollectionDispatch",true);}
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         // macOS: WindowServer ties a digitizer to the display whose container ID equals the digitizer's kUSBContainerID (a UUID string,
         // read up the service plane as from a USB device); the built-in display publishes that ID in its EDID (NativeLegacyDisplay.cpp).
-        if(touchOnly||touchEnabled)publishContainerID();
+        if((touchOnly||touchEnabled)&&!touchMouse)publishContainerID();
 #endif
         if(!IOHIDDevice::start(provider))return false;
         timer=IOTimerEventSource::timerEventSource(this,tick);
