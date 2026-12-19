@@ -190,6 +190,11 @@ jobs:
         # instead of 1440x3200 tiny points.
         run: python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 
+      - name: native display power blank
+        # The K70 has no controllable backlight; blank the scanout inside NativeLegacyDisplay instead and retire swaps
+        # without copying while blanked. ButtonProbe invokes native_legacy_power_blank_toggle on the physical power key.
+        run: python3 device/patches/native-display-power-blank.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+
       - name: USB NCM interface association patch
         # Windows' in-box UsbNcm driver needs an IAD grouping the NCM control+data interfaces; add it to
         # the iBridgeBringup DeviceDescription in the prelink metadata emitter.

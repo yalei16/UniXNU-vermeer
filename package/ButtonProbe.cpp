@@ -24,6 +24,7 @@ extern "C" {
 
 extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *) __attribute__((weak_import));
 extern "C" int sheng_backlight_power_toggle(void) __attribute__((weak_import));
+extern "C" int native_legacy_power_blank_toggle(void) __attribute__((weak_import));
 // [0] stage (1 mapped, 2 configured, 3 armed, -9 masked after an interrupt storm, other negatives: the step that failed), [1] interrupts, [2] reports, [3] pressed mask,
 // [4] power APID, [5] GPIO APID, [6] interrupts of other APIDs cleared, [7] PDC version, [8] last error, [9] spurious interrupts
 extern "C" {volatile int32_t native_buttons_stats[10];}
@@ -205,11 +206,13 @@ void buttonsThread(void *, wait_result_t) {
             if (!sheng_sleep_swallow(&swallow, physicalPower)) mask &= ~kReportPower;
             __atomic_store_n(&gSwallowPower, swallow, __ATOMIC_RELEASE);
         }
-        // The power key blanks/restores the panel here instead of being reported to loginwindow: its display sleep goes through the
+        // The power key blanks/restores the display here instead of being reported to loginwindow: its display sleep goes through the
         // keybag, which without a passcode locks the session immediately and touch cannot unlock it. macOS sees only the volume keys.
-        if (&sheng_backlight_power_toggle) {
+        // The K70 panel has no controllable backlight (backlight=2); the display backend blanks its scanout instead.
+        if (&native_legacy_power_blank_toggle || &sheng_backlight_power_toggle) {
             if (!swallow && physicalPower && !powerDown) {
-                sheng_backlight_power_toggle();
+                if (&native_legacy_power_blank_toggle) native_legacy_power_blank_toggle();
+                else sheng_backlight_power_toggle();
                 if (IOPMrootDomain *root = IOService::getPMRootDomain()) root->requestUserActive(root, "sheng power key");
             }
             powerDown = physicalPower;
