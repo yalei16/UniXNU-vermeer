@@ -353,7 +353,6 @@ extern "C" unsigned sheng_thermal_level_row(char *row, unsigned size) {
 // Bright-screen save, idle L3 and thermal policy stay active; optional panel-off parking and GPU-render hints stay neutral.
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 extern "C" {
-volatile uint32_t native_legacy_panel_off = 0;
 volatile uint32_t sheng_power_mode = 0;
 void sheng_wifi_awdl_panel_power(int) {}
 void armcpu_psci_set_parked_mask(uint32_t) {}
