@@ -104,6 +104,20 @@ jobs:
             patches/mesa
           python3 device/patches/native-metal-backport.py UniXNU
 
+      - name: HID event types header
+        # IOHIDEventService.h pulls IOHIDEvent.h, which includes IOHIDEventTypes.h; the public IOHIDFamily source
+        # checkout omits that header, so provide it beside the generated source-driver headers.
+        run: |
+          python3 - UniXNU/scripts/build-sheng-source-drivers.py <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1]); s = p.read_text()
+          anchor = "        for path in sorted(source_dir.glob('*.h')):\n            shutil.copyfile(path, destination / path.name)\n"
+          add = anchor + "    for extra in (device / 'drivers/ShengHidInput/IOHIDEventTypes.h', Path(__file__).resolve().parents[1] / 'drivers/ShengHidInput/IOHIDEventTypes.h'):\n        if extra.is_file():\n            shutil.copyfile(extra, include / 'IOKit/hid/IOHIDEventTypes.h')\n            break\n    else:\n        raise SystemExit('IOHIDEventTypes.h missing')\n"
+          assert anchor in s and 'IOHIDEventTypes.h' not in s, 'HID header anchor missing'
+          p.write_text(s.replace(anchor, add, 1))
+          PY
+
       - name: GopFramebuffer scaled swap fix
         # 932e30f1: accept scaled/letterboxed single-layer swaps and keep the 120 Hz latch-up/period fixes.
         # A stale WindowServer display preference (1344x1008) makes every scaled swap fail validation with
