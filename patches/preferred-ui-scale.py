@@ -16,6 +16,20 @@ from pathlib import Path
 ATTRIBUTES_ANCHOR = '        OSObject *timing=native_legacy_ioav_timing(timingData,2,4);'
 ATTRIBUTES_REPLACEMENT = '''        unsigned uiScale=1;PE_parse_boot_argn("offline-legacy-unit-scale",&uiScale,sizeof(uiScale));
         if(uiScale<1 || uiScale>4)uiScale=1;
+        // Publish the timing at 1/timingDiv of the scanout (blanking included, pixel clock recomputed): with
+        // unit-scale=2 and timing-div=2 a 1440x3200 panel offers 360x800 points at 2x (720x1600 backing), which
+        // GopFramebuffer's scaled blit presents to the native scanout. A smaller timing alone would expose
+        // 720x1600 points at 1x only; preferredUIScale selects the HiDPI variant of the published timing.
+        unsigned timingDiv=1;PE_parse_boot_argn("offline-legacy-timing-div",&timingDiv,sizeof(timingDiv));
+        if(timingDiv<1 || timingDiv>4)timingDiv=1;
+        if(timingDiv>1) {
+            static const unsigned offsets[]={4,8,12,16,20,36,40,44,48,52};
+            for(unsigned i=0;i<sizeof(offsets)/sizeof(offsets[0]);++i) {
+                uint32_t v=0;memcpy(&v,timingData+offsets[i],4);v/=timingDiv;memcpy(timingData+offsets[i],&v,4);
+            }
+            uint32_t ht=0,vt=0;memcpy(&ht,timingData+4,4);memcpy(&vt,timingData+36,4);
+            uint32_t clock=(uint32_t)((uint64_t)ht*vt*(hz?hz:60));memcpy(timingData+68,&clock,4);
+        }
         OSObject *timing=native_legacy_ioav_timing(timingData,2,4);'''
 ATTRIBUTE_KEY_OLD = '!putNumber(attributes,"ContinuousFrequencySupport",3) ||'
 ATTRIBUTE_KEY_NEW = '!putNumber(attributes,"ContinuousFrequencySupport",3) || !putNumber(attributes,"preferredUIScale",uiScale) ||'
@@ -61,19 +75,6 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
                  setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
             OSSafeReleaseNULL(publishedTimings);'''
 
-EDID_ANCHOR = '        for(unsigned at=90;at<126;at+=18)edid[at+3]=0x10;   // dummy descriptors'
-EDID_REPLACEMENT = '''        for(unsigned at=90;at<126;at+=18)edid[at+3]=0x10;   // dummy descriptors
-        {   // 360x800 @120 Hz detailed timing: a phone-sized UI mode (360x800 points at 2x backing).
-            const uint32_t sw=360,sh=800,hb=160,vb=23,hf=48,hs=32,vf=3,vs=6;
-            const uint64_t sclock=(uint64_t)(sw+hb)*(sh+vb)*120/10000;
-            uint8_t *sd=edid+90;
-            sd[0]=(uint8_t)sclock;sd[1]=(uint8_t)(sclock>>8);
-            sd[2]=(uint8_t)sw;sd[3]=(uint8_t)hb;sd[4]=(uint8_t)(((sw>>8)&0xf)<<4|((hb>>8)&0xf));
-            sd[5]=(uint8_t)sh;sd[6]=(uint8_t)vb;sd[7]=(uint8_t)(((sh>>8)&0xf)<<4|((vb>>8)&0xf));
-            sd[8]=(uint8_t)hf;sd[9]=(uint8_t)hs;sd[10]=(uint8_t)((vf&0xf)<<4|(vs&0xf));sd[11]=0;
-            sd[12]=0;sd[13]=0;sd[14]=0;sd[15]=0;sd[16]=0;sd[17]=0x1a;
-        }'''
-
 def patch(path):
     s = path.read_text(encoding='utf-8')
     if 'preferredUIScale' in s:
@@ -90,9 +91,6 @@ def patch(path):
     if s.count(PROPERTY_OLD) != 1:
         raise SystemExit(f'{path}: publishDisplayAttributes anchor count {s.count(PROPERTY_OLD)}')
     s = s.replace(PROPERTY_OLD, PROPERTY_NEW, 1)
-    if s.count(EDID_ANCHOR) != 1:
-        raise SystemExit(f'{path}: EDID anchor count {s.count(EDID_ANCHOR)}')
-    s = s.replace(EDID_ANCHOR, EDID_REPLACEMENT, 1)
     path.write_text(s, encoding='utf-8')
     print(f'{path}: preferredUIScale timing patch applied')
 
