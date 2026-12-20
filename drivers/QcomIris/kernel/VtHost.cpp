@@ -2226,12 +2226,15 @@ void decoderList(Client *c, const Header &h) {
     uint8_t *buffer = static_cast<uint8_t *>(IOMallocZero(4096));
     if (p && buffer) {
         // H.264 and HEVC: what the iris media decoder takes (ENUM_FMT) and VideoToolbox can describe for it.
-        static const char *const codecs[2][3] = {
+        // hev1 is listed separately from hvc1: VideoToolbox looks decoders up by the sample entry's codec type
+        // (an MP4 using hev1 otherwise fails with kVTCouldNotFindVideoDecoderErr) while the host handles both alike.
+        static const char *const codecs[3][3] = {
             {"avc1", "com.unixnu.videodecoder.iris.avc", "UniXNU Video Decoder - AVC (iris)"},
             {"hvc1", "com.unixnu.videodecoder.iris.hevc", "UniXNU Video Decoder - HEVC (iris)"},
+            {"hev1", "com.unixnu.videodecoder.iris.hev1", "UniXNU Video Decoder - HEVC hev1 (iris)"},
         };
-        int entries[2];
-        for (int i = 0; i < 2; ++i) {
+        int entries[3];
+        for (int i = 0; i < 3; ++i) {
             const int type = p->string(codecs[i][0]);
             const int keys[5] = {p->string("VTCodecType"), p->string("CMClassImplementationName"), p->string("IsPreferredInternalPlugin"),
                                  p->string("VTRating"), p->string("CMClassImplementationID")};
@@ -2239,7 +2242,7 @@ void decoderList(Client *c, const Header &h) {
             entries[i] = p->dict(keys, values, 5);
         }
         // vt-hevc=0 leaves HEVC unlisted, and with it to VideoToolbox's own decoder.
-        const int list = p->array(entries, decoderDevice() == ~0u ? 0 : hevcOffered() ? 2 : 1);
+        const int list = p->array(entries, decoderDevice() == ~0u ? 0 : hevcOffered() ? 3 : 1);
         Writer w(buffer, 4096);
         w.header(h.type, FlagReply, h.uuid, h.request);
         w.plist(cc(",dec"), *p, list);
