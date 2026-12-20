@@ -69,6 +69,8 @@ static const unsigned char touchDescriptor[]={
 // touch-mouse=2 is a touchscreen pointer: tap clicks on lift, a quick drag sends Wheel scroll events (touch-scroll-step is the
 // normalised units per wheel tick, default 512) so scroll views respond, and holding still for 350 ms then dragging keeps the
 // left button for sliders, text selection and window moves.
+// The Wheel element declares logical -120..120 against physical -6..6 so its HIDScrollResolution is 20<<16 (the
+// translator treats scrolls as continuous/precise below 50<<16); its report value is still one byte per frame.
 // The K70 touchscreen drag path on macOS 27 runs every frame through BKHIDDirectTouchEventProcessor and the Swift Gestures
 // recognizers; presenting one finger as a standard mouse gives the pointer the normal cursor/click path (button bit 0, X/Y 0..32767).
 static const unsigned char mouseDescriptor[]={
@@ -76,7 +78,7 @@ static const unsigned char mouseDescriptor[]={
     0x05,0x09,0x19,0x01,0x29,0x03,0x15,0x00,0x25,0x01,0x95,0x03,0x75,0x01,0x81,0x02,
     0x95,0x01,0x75,0x05,0x81,0x03,
     0x05,0x01,0x09,0x30,0x09,0x31,0x15,0x00,0x26,0xff,0x7f,0x75,0x10,0x95,0x02,0x81,0x02,
-    0x09,0x38,0x15,0x81,0x25,0x7f,0x75,0x08,0x95,0x01,0x81,0x06,
+    0x09,0x38,0x15,0x88,0x25,0x78,0x35,0xfa,0x45,0x06,0x75,0x08,0x95,0x01,0x81,0x06,
     0xc0,0xc0
 };
 // Edge contacts (int-163). A contact that starts within ~3 mm of a panel edge carries kIOHIDDigitizerEventFromEdgeTip (0x800) in its
