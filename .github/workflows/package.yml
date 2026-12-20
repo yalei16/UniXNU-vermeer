@@ -79,6 +79,17 @@ jobs:
           path: uefi-vermeer
           key: uefi-vermeer-dba0e5fb-v1
 
+      - name: GopFramebuffer scaled swap fix
+        # 932e30f1: accept scaled/letterboxed single-layer swaps and keep the 120 Hz latch-up/period fixes.
+        # A stale WindowServer display preference (1344x1008) makes every scaled swap fail validation with
+        # swap_end e00002c2 and spins WindowServer instead of presenting frames.
+        run: |
+          cd UniXNU/drivers/GopFramebuffer
+          git fetch --depth 1 origin 932e30f1003983b61f7a7d20a31e99be495ef28e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 932e30f1003983b61f7a7d20a31e99be495ef28e
+          printf '\n' >> README.md
+
       - name: K70 DRAM size patch
         run: |
           # The pinned fork still carries the sheng second-bank size (0x3B300000).
