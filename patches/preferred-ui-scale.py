@@ -78,6 +78,27 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
                  setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
             OSSafeReleaseNULL(publishedTimings);'''
 
+# The attached IODisplay's EDID is what CoreDisplay reads for the mode list: its base detailed timing
+# stays 1440x3200 while only TimingElements/DisplayAttributes shrink, and CGDisplayCopyAllDisplayModes
+# kept the 1440x3200 mode family. Publish the same scaled DTD in the EDID (image size stays physical).
+EDID_ANCHOR = '''        uint8_t *d=edid+54;
+        d[0]=(uint8_t)clock;d[1]=(uint8_t)(clock>>8);
+        d[2]=(uint8_t)width;d[3]=(uint8_t)hBlank;d[4]=(uint8_t)(((width>>8)&0xf)<<4|((hBlank>>8)&0xf));
+        d[5]=(uint8_t)height;d[6]=(uint8_t)vBlank;d[7]=(uint8_t)(((height>>8)&0xf)<<4|((vBlank>>8)&0xf));
+        d[8]=(uint8_t)hFront;d[9]=(uint8_t)hSync;d[10]=(uint8_t)((vFront&0xf)<<4|(vSync&0xf));d[11]=0;
+'''
+EDID_REPLACEMENT = '''        unsigned edidDiv=1;PE_parse_boot_argn("offline-legacy-timing-div",&edidDiv,sizeof(edidDiv));
+        if(edidDiv<1 || edidDiv>4)edidDiv=1;
+        const uint32_t ew=width/edidDiv,eh=height/edidDiv,ehBlank=hBlank/edidDiv,evBlank=vBlank/edidDiv,
+                 ehFront=hFront/edidDiv,ehSync=hSync/edidDiv,evFront=vFront/edidDiv,evSync=vSync/edidDiv;
+        uint32_t eclock=(uint32_t)((uint64_t)(ew+ehBlank)*(eh+evBlank)*hz/10000);if(eclock>0xffff)eclock=0xffff;
+        uint8_t *d=edid+54;
+        d[0]=(uint8_t)eclock;d[1]=(uint8_t)(eclock>>8);
+        d[2]=(uint8_t)ew;d[3]=(uint8_t)ehBlank;d[4]=(uint8_t)(((ew>>8)&0xf)<<4|((ehBlank>>8)&0xf));
+        d[5]=(uint8_t)eh;d[6]=(uint8_t)evBlank;d[7]=(uint8_t)(((eh>>8)&0xf)<<4|((evBlank>>8)&0xf));
+        d[8]=(uint8_t)ehFront;d[9]=(uint8_t)ehSync;d[10]=(uint8_t)((evFront&0xf)<<4|(evSync&0xf));d[11]=0;
+'''
+
 def patch(path):
     s = path.read_text(encoding='utf-8')
     if 'preferredUIScale' in s:
@@ -97,6 +118,9 @@ def patch(path):
     if s.count(PROPERTY_OLD) != 1:
         raise SystemExit(f'{path}: publishDisplayAttributes anchor count {s.count(PROPERTY_OLD)}')
     s = s.replace(PROPERTY_OLD, PROPERTY_NEW, 1)
+    if s.count(EDID_ANCHOR) != 1:
+        raise SystemExit(f'{path}: EDID DTD anchor count {s.count(EDID_ANCHOR)}')
+    s = s.replace(EDID_ANCHOR, EDID_REPLACEMENT, 1)
     path.write_text(s, encoding='utf-8')
     print(f'{path}: preferredUIScale timing patch applied')
 
