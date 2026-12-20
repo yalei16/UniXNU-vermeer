@@ -20,15 +20,19 @@ for path, digest in lock['files'].items():
         continue
     if offline:
         raise SystemExit(f'missing or changed: {target}')
-    url = f"{lock['url']}/plain/{path}?h={lock['ref']}"
-    request = urllib.request.Request(url, headers={'User-Agent': 'unixnu-fetch/1'})
-    for attempt in range(4):
+    urls = (
+        f"{lock['url']}/plain/{path}?h={lock['ref']}",
+        f"https://raw.githubusercontent.com/gregkh/linux/{lock['ref']}/{path}",
+    )
+    for attempt in range(6):
+        url = urls[attempt % len(urls)]
+        request = urllib.request.Request(url, headers={'User-Agent': 'unixnu-fetch/1'})
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with urllib.request.urlopen(request, timeout=30) as response:
                 data = response.read()
             break
         except Exception:
-            if attempt == 3:
+            if attempt == 5:
                 raise
             time.sleep(2 ** attempt)
     actual = hashlib.sha256(data).hexdigest()
