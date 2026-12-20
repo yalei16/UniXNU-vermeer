@@ -18,8 +18,9 @@ ATTRIBUTES_REPLACEMENT = '''        unsigned uiScale=1;PE_parse_boot_argn("offli
         if(uiScale<1 || uiScale>4)uiScale=1;
         // Publish the timing at 1/timingDiv of the scanout (blanking included, pixel clock recomputed): with
         // unit-scale=2 and timing-div=2 a 1440x3200 panel offers 360x800 points at 2x (720x1600 backing), which
-        // GopFramebuffer's scaled blit presents to the native scanout. A smaller timing alone would expose
-        // 720x1600 points at 1x only; preferredUIScale selects the HiDPI variant of the published timing.
+        // GopFramebuffer's scaled blit presents to the native scanout. NativeFormatHorizontal/VerticalPixels
+        // must shrink with it: WindowServer derives the mode list from those attributes (the timing element
+        // alone left the 1440x3200 modes unchanged); preferredUIScale=2 then selects the HiDPI variant.
         unsigned timingDiv=1;PE_parse_boot_argn("offline-legacy-timing-div",&timingDiv,sizeof(timingDiv));
         if(timingDiv<1 || timingDiv>4)timingDiv=1;
         if(timingDiv>1) {
@@ -31,6 +32,8 @@ ATTRIBUTES_REPLACEMENT = '''        unsigned uiScale=1;PE_parse_boot_argn("offli
             uint32_t clock=(uint32_t)((uint64_t)ht*vt*(hz?hz:60));memcpy(timingData+68,&clock,4);
         }
         OSObject *timing=native_legacy_ioav_timing(timingData,2,4);'''
+NATIVE_FORMAT_OLD = '!putNumber(attributes,"NativeFormatHorizontalPixels",width) || !putNumber(attributes,"NativeFormatVerticalPixels",height) ||'
+NATIVE_FORMAT_NEW = '!putNumber(attributes,"NativeFormatHorizontalPixels",width/timingDiv) || !putNumber(attributes,"NativeFormatVerticalPixels",height/timingDiv) ||'
 ATTRIBUTE_KEY_OLD = '!putNumber(attributes,"ContinuousFrequencySupport",3) ||'
 ATTRIBUTE_KEY_NEW = '!putNumber(attributes,"ContinuousFrequencySupport",3) || !putNumber(attributes,"preferredUIScale",uiScale) ||'
 
@@ -85,6 +88,9 @@ def patch(path):
     if s.count(ATTRIBUTES_ANCHOR) != 1:
         raise SystemExit(f'{path}: timing anchor count {s.count(ATTRIBUTES_ANCHOR)}')
     s = s.replace(ATTRIBUTES_ANCHOR, ATTRIBUTES_REPLACEMENT, 1)
+    if s.count(NATIVE_FORMAT_OLD) != 1:
+        raise SystemExit(f'{path}: native format anchor count {s.count(NATIVE_FORMAT_OLD)}')
+    s = s.replace(NATIVE_FORMAT_OLD, NATIVE_FORMAT_NEW, 1)
     if s.count(ATTRIBUTE_KEY_OLD) != 1:
         raise SystemExit(f'{path}: attributes key anchor count {s.count(ATTRIBUTE_KEY_OLD)}')
     s = s.replace(ATTRIBUTE_KEY_OLD, ATTRIBUTE_KEY_NEW, 1)
