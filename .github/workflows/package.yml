@@ -57,6 +57,12 @@ jobs:
           path: UniXNU
           submodules: recursive
 
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/NativeMetal
+          ref: 677cdbbbf86035ee912ffb716b95d8339c5664fe
+          path: NativeMetal
+
       - name: uefi checkout cache
         id: uefi-cache
         uses: actions/cache/restore@v4
@@ -78,6 +84,25 @@ jobs:
         with:
           path: uefi-vermeer
           key: uefi-vermeer-dba0e5fb-v1
+
+      - name: NativeMetal backport
+        # Mainline NativeMetal plugin build/runtime support from core main, grafted onto the
+        # pinned 4 KiB core; the kernel-side Adreno740/GopFramebuffer ABI is already present.
+        run: |
+          for i in 1 2 3 4 5; do
+            git -C UniXNU fetch --depth 1 https://github.com/UniXNU/UniXNU.git 185d7baba4d5402c680982607f5dc7d68f119336 && break
+            sleep 5
+          done
+          git -C UniXNU checkout FETCH_HEAD -- \
+            scripts/build-native-metal-plugin.py \
+            scripts/build-turnip-darwin.py \
+            scripts/mesa_patch_identity.py \
+            scripts/requirements-adreno-compiler.txt \
+            scripts/data/adreno-compiler-inputs.json \
+            scripts/rust-pac-rewrite.py \
+            scripts/make-gpu-addon.py \
+            patches/mesa
+          python3 device/patches/native-metal-backport.py UniXNU
 
       - name: GopFramebuffer scaled swap fix
         # 932e30f1: accept scaled/letterboxed single-layer swaps and keep the 120 Hz latch-up/period fixes.
@@ -391,6 +416,8 @@ jobs:
           INIT_DATA: ${{ inputs.init_data }}
           OS_PROFILE: ${{ inputs.os }}
           CHECK_ONLY: ${{ inputs.check_only }}
+          NATIVE_METAL_DIR: ${{ github.workspace }}/NativeMetal
+          UNIXNU_NATIVEMETAL_DIR: ${{ github.workspace }}/NativeMetal
         run: |
           set -euo pipefail
           args=(--os "$OS_PROFILE" --uefi ../uefi-vermeer)
