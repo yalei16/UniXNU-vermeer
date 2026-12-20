@@ -17,6 +17,7 @@
 #include <pexpert/pexpert.h>
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 #include <IOKit/IODeviceTreeSupport.h>
+#include <IOKit/IOLib.h>
 #include <kern/clock.h>
 #include <libkern/c++/OSData.h>
 #endif
@@ -284,22 +285,45 @@ class NativeHidInput : public IOHIDDevice {
     // Scroll option bits (IOHIDEventService.h): ScrollNoAcceleration=1, PhaseBegan=1<<4, PhaseChanged=1<<5, PhaseEnded=1<<6.
     IORegistryEntry *scrollDriver=nullptr;
     bool scrollReady=false;
+    unsigned scrollSlot=0;
     bool scrollBegan=false;
     int scrollLastX=0,scrollLastY=0;
     unsigned scrollWidth=360,scrollHeight=800;
-    static constexpr unsigned kScrollSlot=316;
+    unsigned scrollDispatches=0,scrollFallbacks=0;
+    static constexpr unsigned kExpectedScrollSlot=316;
     static constexpr uint16_t kScrollDiversity=0xe23b;
-    static bool resolveScrollDriver(IORegistryEntry *driver) {
+    static bool scrollSlotMatches(void **table,unsigned slot) {
+#if __has_feature(ptrauth_calls)
+        void *entry=table[slot];
+        if(!entry)return false;
+        void *function=ptrauth_strip(entry,ptrauth_key_function_pointer);
+        return ptrauth_sign_unauthenticated(function,ptrauth_key_function_pointer,
+            ptrauth_blend_discriminator(&table[slot],kScrollDiversity))==entry;
+#else
+        return table[slot]!=nullptr;
+#endif
+    }
+    static unsigned resolveScrollSlot(IORegistryEntry *driver) {
 #if __has_feature(ptrauth_calls)
         void **table=edge::vtableOf(driver);
-        if(!table)return false;
-        void *entry=table[kScrollSlot];
-        void *function=entry?ptrauth_strip(entry,ptrauth_key_function_pointer):nullptr;
-        return entry && ptrauth_sign_unauthenticated(function,ptrauth_key_function_pointer,
-            ptrauth_blend_discriminator(&table[kScrollSlot],kScrollDiversity))==entry;
+        if(!table)return 0;
+        if(scrollSlotMatches(table,kExpectedScrollSlot))return kExpectedScrollSlot;
+        // A different IOHIDFamily build can insert methods and move the slot; the slot address is part of the
+        // PAC signature, so scanning the event-service slots for this method's name discriminator finds it safely.
+        for(unsigned slot=272;slot<400;++slot)
+            if(slot!=kExpectedScrollSlot && scrollSlotMatches(table,slot))return slot;
+        return 0;
 #else
-        return driver && (*reinterpret_cast<void ***>(driver))[kScrollSlot]!=nullptr;
+        return driver && (*reinterpret_cast<void ***>(driver))[kExpectedScrollSlot]?kExpectedScrollSlot:0;
 #endif
+    }
+    void noteScroll(bool dispatched) {
+        unsigned &count=dispatched?scrollDispatches:scrollFallbacks;
+        ++count;
+        if((dispatched && count==1) || (count&31u)==0) {
+            setProperty("NativeHidScrollDispatches",(unsigned long long)scrollDispatches,32);
+            setProperty("NativeHidScrollFallbacks",(unsigned long long)scrollFallbacks,32);
+        }
     }
     static int fixedPixels(int pixels) {
         int64_t value=(int64_t)pixels*65536/10;
@@ -311,7 +335,8 @@ class NativeHidInput : public IOHIDDevice {
         if(!scrollReady || !scrollDriver)return;
         uint64_t now=0;
         clock_get_uptime(&now);
-        edge::call<void,uint64_t,int32_t,int32_t,int32_t,uint32_t>(scrollDriver,kScrollSlot,kScrollDiversity,
+        noteScroll(true);
+        edge::call<void,uint64_t,int32_t,int32_t,int32_t,uint32_t>(scrollDriver,scrollSlot,kScrollDiversity,
             now,fixedPixels(dy),fixedPixels(dx),0,phase|1u);
     }
 #endif
@@ -498,6 +523,7 @@ class NativeHidInput : public IOHIDDevice {
                 return;
             }
 #endif
+            self->noteScroll(false);
             self->wheelAccum+=(int)py-(int)self->lastScrollY;
             self->lastScrollY=py;
             int wheel=0;
@@ -543,7 +569,14 @@ class NativeHidInput : public IOHIDDevice {
             if(driver && !scrollDriver) {
                 scrollDriver=driver;
                 scrollDriver->retain();
-                scrollReady=resolveScrollDriver(driver);
+                scrollSlot=resolveScrollSlot(driver);
+                scrollReady=scrollSlot!=0;
+                setProperty("NativeHidScrollSlot",(unsigned long long)scrollSlot,32);
+                setProperty("NativeHidScrollReady",scrollReady?1ULL:0ULL,32);
+                setProperty("NativeHidScrollDispatches",0ULL,32);
+                setProperty("NativeHidScrollFallbacks",0ULL,32);
+                IOLog("NativeHidInput: scroll driver %s slot=%u ready=%d\n",
+                      driver->getMetaClass()?driver->getMetaClass()->getClassName():"?",scrollSlot,scrollReady?1:0);
             }
 #endif
             if(driver && (touchEnabled || touchOnly) && !mouseMode)edge::install(driver);
