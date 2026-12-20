@@ -2,7 +2,7 @@
 
 QuartzCore's WindowServer IOMFBDisplay reads preferredUIScale from its timing/display attribute dictionaries
 (windowserver-iomfb-display.cpp) and stores it on the CADisplayMode. NativeLegacyDisplay publishes
-TimingElements as IOAVVideoTimingElement objects without that Apple-driver-only key, so WindowServer keeps
+TimingElements/PreferredTimingElements as IOAVVideoTimingElement objects without that Apple-driver-only key, so WindowServer keeps
 the unscaled points. Add preferredUIScale from offline-legacy-unit-scale to DisplayAttributes, and also
 re-serialize the timing array through the IOKit XML codec to add it to each timing dictionary when the
 elements serialize as dictionaries. The native scanout surface stays 1440x3200; only the point size
@@ -75,7 +75,8 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
             }
             IOLog("NativeLegacyDisplay: preferredUIScale=%u published=%d\\n",uiScale,publishedTimings?1:0);
             done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
-                 setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
+                 setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) &&
+                 setProperty("PreferredTimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
             OSSafeReleaseNULL(publishedTimings);'''
 
 # The attached IODisplay's EDID is what CoreDisplay reads for the mode list: its base detailed timing
