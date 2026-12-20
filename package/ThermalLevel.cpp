@@ -359,9 +359,5 @@ volatile uint32_t sheng_gpu_busy_pm = 0;
 void sheng_wifi_awdl_panel_power(int) {}
 void armcpu_psci_set_parked_mask(uint32_t) {}
 int armcpu_spi_park_to_boot(int) { return -1; }
-extern volatile uint32_t native_adreno_method_stats[20][4] __attribute__((weak_import));
-uint32_t native_adreno_submit_count(void) {
-    return &native_adreno_method_stats ? native_adreno_method_stats[5][0] + native_adreno_method_stats[19][0] + native_adreno_method_stats[21][0] : 0;
-}
 }
 #endif
