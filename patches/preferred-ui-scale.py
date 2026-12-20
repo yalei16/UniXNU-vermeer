@@ -61,6 +61,19 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
                  setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
             OSSafeReleaseNULL(publishedTimings);'''
 
+EDID_ANCHOR = '        for(unsigned at=90;at<126;at+=18)edid[at+3]=0x10;   // dummy descriptors'
+EDID_REPLACEMENT = '''        for(unsigned at=90;at<126;at+=18)edid[at+3]=0x10;   // dummy descriptors
+        {   // 360x800 @120 Hz detailed timing: a phone-sized UI mode (360x800 points at 2x backing).
+            const uint32_t sw=360,sh=800,hb=160,vb=23,hf=48,hs=32,vf=3,vs=6;
+            const uint64_t sclock=(uint64_t)(sw+hb)*(sh+vb)*120/10000;
+            uint8_t *sd=edid+90;
+            sd[0]=(uint8_t)sclock;sd[1]=(uint8_t)(sclock>>8);
+            sd[2]=(uint8_t)sw;sd[3]=(uint8_t)hb;sd[4]=(uint8_t)(((sw>>8)&0xf)<<4|((hb>>8)&0xf));
+            sd[5]=(uint8_t)sh;sd[6]=(uint8_t)vb;sd[7]=(uint8_t)(((sh>>8)&0xf)<<4|((vb>>8)&0xf));
+            sd[8]=(uint8_t)hf;sd[9]=(uint8_t)hs;sd[10]=(uint8_t)((vf&0xf)<<4|(vs&0xf));sd[11]=0;
+            sd[12]=0;sd[13]=0;sd[14]=0;sd[15]=0;sd[16]=0;sd[17]=0x1a;
+        }'''
+
 def patch(path):
     s = path.read_text(encoding='utf-8')
     if 'preferredUIScale' in s:
@@ -77,6 +90,9 @@ def patch(path):
     if s.count(PROPERTY_OLD) != 1:
         raise SystemExit(f'{path}: publishDisplayAttributes anchor count {s.count(PROPERTY_OLD)}')
     s = s.replace(PROPERTY_OLD, PROPERTY_NEW, 1)
+    if s.count(EDID_ANCHOR) != 1:
+        raise SystemExit(f'{path}: EDID anchor count {s.count(EDID_ANCHOR)}')
+    s = s.replace(EDID_ANCHOR, EDID_REPLACEMENT, 1)
     path.write_text(s, encoding='utf-8')
     print(f'{path}: preferredUIScale timing patch applied')
 
