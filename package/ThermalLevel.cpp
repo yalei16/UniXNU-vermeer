@@ -355,7 +355,6 @@ extern "C" unsigned sheng_thermal_level_row(char *row, unsigned size) {
 extern "C" {
 volatile uint32_t native_legacy_panel_off = 0;
 volatile uint32_t sheng_power_mode = 0;
-volatile uint32_t sheng_gpu_busy_pm = 0;
 void sheng_wifi_awdl_panel_power(int) {}
 void armcpu_psci_set_parked_mask(uint32_t) {}
 int armcpu_spi_park_to_boot(int) { return -1; }

@@ -232,6 +232,16 @@ jobs:
         # without copying while blanked. ButtonProbe invokes native_legacy_power_blank_toggle on the physical power key.
         run: python3 device/patches/native-display-power-blank.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 
+      - name: XnuPrelink native data placement
+        # XnuPrelink 1e1e0f00 can move a native __DATA that no longer fits the original root __DATA hole into its own
+        # __NATIVE_DATA root segment. The newer Adreno740 data makes the pinned 34c80648 layout overlap a retained kext.
+        run: |
+          cd UniXNU/kits/XnuPrelink
+          git fetch --depth 1 origin 1e1e0f006da7a807e96e91f5919cff16255aa514
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1e1e0f006da7a807e96e91f5919cff16255aa514
+          printf '\n' >> README.md
+
       - name: USB NCM interface association patch
         # Windows' in-box UsbNcm driver needs an IAD grouping the NCM control+data interfaces; add it to
         # the iBridgeBringup DeviceDescription in the prelink metadata emitter.
