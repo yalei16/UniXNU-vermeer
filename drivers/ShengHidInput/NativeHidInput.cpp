@@ -17,7 +17,6 @@
 #include <pexpert/pexpert.h>
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 #include <IOKit/IODeviceTreeSupport.h>
-#include <IOKit/hidevent/IOHIDEventService.h>
 #include <kern/clock.h>
 #include <libkern/c++/OSData.h>
 #endif
@@ -277,24 +276,43 @@ class NativeHidInput : public IOHIDDevice {
     int wheelAccum=0;
     unsigned scrollStep=512;
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-    // The attached IOHIDEventDriver is the IOHIDEventService that already delivers this device's HID reports. Calling
-    // its dispatchScrollWheelEventWithFixed directly sends phased, pixel-precise deltas without a second event service
-    // (which would need its own IOHIDEventService vtable bindings). HIDScrollResolution of the wheel element is 9<<16.
-    IOHIDEventService *scrollDriver=nullptr;
+    // The attached AppleUserHIDEventService/IOHIDEventDriver is the IOHIDEventService that already delivers this
+    // device's HID reports. Its IOHIDEventService::dispatchScrollWheelEventWithFixed (IOHIDFamily-2238.120.5 slot 212
+    // in the 168-slot iOS vtable; macOS 26C5035r IOService has 272 slots, +104, so slot 316) sends phased, unaccelerated
+    // fixed deltas, which WindowServer turns into pixel-precise scrolling. The slot is authenticated before use and
+    // the old wheel ticks stay as the fallback. C++ symbols of that class: discriminator 0xe23b.
+    // Scroll option bits (IOHIDEventService.h): ScrollNoAcceleration=1, PhaseBegan=1<<4, PhaseChanged=1<<5, PhaseEnded=1<<6.
+    IORegistryEntry *scrollDriver=nullptr;
+    bool scrollReady=false;
     bool scrollBegan=false;
     int scrollLastX=0,scrollLastY=0;
     unsigned scrollWidth=360,scrollHeight=800;
-    static IOFixed fixedPixels(int pixels) {
+    static constexpr unsigned kScrollSlot=316;
+    static constexpr uint16_t kScrollDiversity=0xe23b;
+    static bool resolveScrollDriver(IORegistryEntry *driver) {
+#if __has_feature(ptrauth_calls)
+        void **table=edge::vtableOf(driver);
+        if(!table)return false;
+        void *entry=table[kScrollSlot];
+        void *function=entry?ptrauth_strip(entry,ptrauth_key_function_pointer):nullptr;
+        return entry && ptrauth_sign_unauthenticated(function,ptrauth_key_function_pointer,
+            ptrauth_blend_discriminator(&table[kScrollSlot],kScrollDiversity))==entry;
+#else
+        return driver && (*reinterpret_cast<void ***>(driver))[kScrollSlot]!=nullptr;
+#endif
+    }
+    static int fixedPixels(int pixels) {
         int64_t value=(int64_t)pixels*65536/10;
         if(value>0x7fffffffLL)value=0x7fffffffLL;
         if(value<-0x7fffffffLL)value=-0x7fffffffLL;
-        return (IOFixed)value;
+        return (int)value;
     }
-    void scrollPixels(int dx,int dy,IOOptionBits phase) {
-        if(!scrollDriver)return;
-        AbsoluteTime now=0;
+    void scrollPixels(int dx,int dy,unsigned phase) {
+        if(!scrollReady || !scrollDriver)return;
+        uint64_t now=0;
         clock_get_uptime(&now);
-        scrollDriver->dispatchScrollWheelEventWithFixed(now,fixedPixels(dy),fixedPixels(dx),0,phase|kHIDDispatchOptionScrollNoAcceleration);
+        edge::call<void,uint64_t,int32_t,int32_t,int32_t,uint32_t>(scrollDriver,kScrollSlot,kScrollDiversity,
+            now,fixedPixels(dy),fixedPixels(dx),0,phase|1u);
     }
 #endif
     IOTimerEventSource *holdTimer=nullptr;
@@ -422,8 +440,8 @@ class NativeHidInput : public IOHIDDevice {
                     self->sendMouseReport(0,self->lastMouseX,self->lastMouseY,0);
                 } else if(self->tapMoved) {
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-                    if(self->scrollBegan && self->scrollDriver)
-                        self->scrollPixels(0,0,kHIDDispatchOptionPhaseEnded);
+                    if(self->scrollBegan && self->scrollReady)
+                        self->scrollPixels(0,0,(1u<<6));
                     self->scrollBegan=false;
 #endif
                 } else {
@@ -467,13 +485,13 @@ class NativeHidInput : public IOHIDDevice {
                 return;
             }
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            if(self->scrollDriver) {
+            if(self->scrollReady) {
                 const int curX=((int)px*(int)self->scrollWidth)/32767;
                 const int curY=((int)py*(int)self->scrollHeight)/32767;
                 const int sdx=curX-self->scrollLastX,sdy=curY-self->scrollLastY;
                 self->scrollLastX=curX;self->scrollLastY=curY;
                 if(sdx || sdy) {
-                    const IOOptionBits phase=self->scrollBegan?kHIDDispatchOptionPhaseChanged:kHIDDispatchOptionPhaseBegan;
+                    const IOOptionBits phase=self->scrollBegan?(1u<<5):(1u<<4);
                     self->scrollBegan=true;
                     self->scrollPixels(sdx,sdy,phase);
                 }
@@ -523,8 +541,9 @@ class NativeHidInput : public IOHIDDevice {
             eventDriverFound=driver!=nullptr;
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
             if(driver && !scrollDriver) {
-                scrollDriver=static_cast<IOHIDEventService *>(driver);
+                scrollDriver=driver;
                 scrollDriver->retain();
+                scrollReady=resolveScrollDriver(driver);
             }
 #endif
             if(driver && (touchEnabled || touchOnly) && !mouseMode)edge::install(driver);
