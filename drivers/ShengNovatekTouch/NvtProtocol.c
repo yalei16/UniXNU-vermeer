@@ -352,7 +352,6 @@ int nvt_start_scanning(struct nvt_chip *c, struct nvt_fw_info *info) {
     int r=nvt_get_fw_info(c,info);                 // a bad info block is reported but does not stop the sequence
     int info_err=r;
     if (r==NVT_ERR_BUS) return r;
-    if ((r=nvt_set_custom_cmd(c,0x04,0x00))) return r;   // keep controller in finger THP matrix scan mode
     if ((r=nvt_set_custom_cmd(c,0x19,0x00))) return r;   // idle baseline update
     if ((r=nvt_set_doze_delay(c,120))) return r;
     if ((r=nvt_set_custom_cmd(c,0x01,0x02))) return r;   // doze mode
