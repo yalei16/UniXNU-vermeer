@@ -747,3 +747,16 @@ void native_legacy_display_late_probe(void) {
     native_legacy_display_checkpoint();
 }
 }
+
+// K70 (vermeer) has no ShengDpu9Backend/ShengDisplayStandby components: provide the optional board hooks that
+// GopFramebuffer 53f49cd5 declares weak_import so the kernel links, with hardware DPU vblank/UBWC/standby off
+// (the display keeps its existing DPU 2-pipe / GOP GPU-copy paths and timer).
+extern "C" int sheng_dpu_vblank_register(void (*)(void *),void *) {return -1;}
+extern "C" void sheng_dpu_vblank_arm(bool) {}
+extern "C" uint64_t sheng_dpu_vblank_last_abs(void) {return 0;}
+extern "C" void sheng_display_standby_notify(bool) {}
+extern "C" void sheng_display_standby_wait_awake(void) {}
+extern "C" bool native_dpu_ubwc_ready(void) {return false;}
+extern "C" void native_dpu_set_scanout_slot(unsigned,uint64_t) {}
+extern "C" bool native_dpu_retain_ubwc_companion(uint64_t,IOMemoryDescriptor **,uint32_t *,uint32_t *,uint32_t *,uint32_t *) {return false;}
+extern "C" bool native_dpu_ubwc_companion_matches(uint64_t,const IOMemoryDescriptor *,bool) {return true;}
