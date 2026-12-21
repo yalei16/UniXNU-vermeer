@@ -100,14 +100,22 @@ int main(int argc,char **argv){
     uint8_t frame[NVT_THP_FRAME_LEN],got[NVT_THP_FRAME_LEN];
     for(unsigned i=0;i<sizeof(frame);++i)frame[i]=(uint8_t)(i*13+5);
     frame[NVT_THP_HEADER_LEN+24]=4;frame[NVT_THP_HEADER_LEN+2]=0x34;frame[NVT_THP_HEADER_LEN+3]=0x12;
+    frame[NVT_THP_HEADER_LEN+0x38]=0x1d;
     frame[0]=0;   // index 0 is the offset byte of the vendor buffer; the chip's bytes start at index 1
     memcpy(mem+chip.map->event_buf,frame+1,sizeof(frame)-1);
     assert(!nvt_read_frame(&chip,got));assert(!memcmp(got,frame,sizeof(frame)));
     assert(nvt_frame_type(got)==4&&nvt_frame_counter(got)==0x1234);
+    assert(NVT_THP_PEEK_LEN>=NVT_THP_DATA_TYPE+1);
+    assert(nvt_frame_data_type(got)==NVT_DATA_TYPE_AUX);
     {   // peek: the header window of the same frame
         uint8_t pk[NVT_THP_PEEK_LEN];assert(!nvt_peek_frame_header(&chip,pk));
         assert(!memcmp(pk,frame+NVT_THP_HEADER_LEN,NVT_THP_PEEK_LEN));
         assert(nvt_peek_counter(pk)==0x1234&&nvt_peek_type(pk)==4);
+        assert(nvt_peek_data_type(pk)==0x1d);
+        frame[NVT_THP_HEADER_LEN+0x38]=0x00;   // an ordinary frame: write it back into the model and peek again
+        memcpy(mem+chip.map->event_buf,frame+1,sizeof(frame)-1);
+        assert(!nvt_peek_frame_header(&chip,pk));assert(nvt_peek_data_type(pk)==0);
+        frame[NVT_THP_HEADER_LEN+0x38]=0x1d;memcpy(mem+chip.map->event_buf,frame+1,sizeof(frame)-1);
     }
     int16_t matrix[2400];nvt_frame_matrix(got,matrix);
     for(int i=0;i<2400;++i)assert((uint16_t)matrix[i]==(uint16_t)(frame[NVT_THP_MATRIX_OFFSET+i*2]|(frame[NVT_THP_MATRIX_OFFSET+i*2+1]<<8)));
@@ -126,7 +134,7 @@ int main(int argc,char **argv){
         cmd_busy_polls=9;assert(nvt_set_custom_cmd(&chip,0x04,1)==NVT_ERR_TIMEOUT);cmd_busy_polls=0;
         assert(!nvt_set_doze_delay(&chip,120));assert(mem[0x113718]==120&&mem[0x113719]==0);
         unsigned d0=delays;cmd_busy_polls=0;seq_log_n=0;assert(!nvt_start_scanning(&chip,&info));
-        assert(seq_log_n==3&&seq_log[0]==0x19&&seq_log[1]==0x113718&&seq_log[2]==0x01&&delays>d0);
+        assert(seq_log_n==4&&seq_log[0]==0x04&&seq_log[1]==0x19&&seq_log[2]==0x113718&&seq_log[3]==0x01&&delays>d0);
         uint8_t f[NVT_THP_FRAME_LEN]={0};uint8_t *h=f+NVT_THP_HEADER_LEN;
         h[4]=0x34;h[5]=0x12;h[12]=0xcb;h[13]=0xed;h[8]=0x4e;h[9]=0x54;h[10]=0x50;h[11]=0x31;h[16]=0xb1;h[17]=0xab;h[18]=0xaf;h[19]=0xce;
         assert(nvt_frame_header_valid(f));h[17]^=1;assert(!nvt_frame_header_valid(f));

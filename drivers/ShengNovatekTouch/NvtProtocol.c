@@ -342,10 +342,17 @@ int nvt_set_doze_delay(struct nvt_chip *c, uint16_t value) {
     uint8_t b[2]={(uint8_t)value,(uint8_t)(value>>8)};
     return nvt_write(c,NVT_DOZE_DELAY_ADDR,b,sizeof b);
 }
+// Stock NT36532E USB/AC charger noise-immunity mode (matches Linux nt36xxx.c
+// nvt_power_supply_work): 0x53 enables charger noise filtering, 0x51 restores battery mode.
+int nvt_set_charger_mode(struct nvt_chip *c, int supplied) {
+    const uint8_t cmd[2] = { supplied ? 0x53U : 0x51U, 0x00U };
+    return nvt_write(c, c->map->event_buf + NVT_EVENT_HOST_CMD, cmd, sizeof(cmd));
+}
 int nvt_start_scanning(struct nvt_chip *c, struct nvt_fw_info *info) {
     int r=nvt_get_fw_info(c,info);                 // a bad info block is reported but does not stop the sequence
     int info_err=r;
     if (r==NVT_ERR_BUS) return r;
+    if ((r=nvt_set_custom_cmd(c,0x04,0x00))) return r;   // keep controller in finger THP matrix scan mode
     if ((r=nvt_set_custom_cmd(c,0x19,0x00))) return r;   // idle baseline update
     if ((r=nvt_set_doze_delay(c,120))) return r;
     if ((r=nvt_set_custom_cmd(c,0x01,0x02))) return r;   // doze mode
@@ -360,6 +367,8 @@ int nvt_peek_valid(const uint8_t *h) {
 int nvt_frame_header_valid(const uint8_t *frame) {return nvt_peek_valid(frame+NVT_THP_HEADER_LEN);}
 unsigned nvt_peek_counter(const uint8_t *h) {return (unsigned)h[2]|((unsigned)h[3]<<8);}
 unsigned nvt_peek_type(const uint8_t *h) {return h[24];}
+unsigned nvt_peek_data_type(const uint8_t *h) {return h[NVT_THP_DATA_TYPE];}
+unsigned nvt_frame_data_type(const uint8_t *frame) {return frame[NVT_THP_HEADER_LEN+NVT_THP_DATA_TYPE];}
 int nvt_peek_frame_header(struct nvt_chip *c, uint8_t *hdr) {
     // frame[i] = chip byte i-1 (see nvt_read_frame), so frame[NVT_THP_HEADER_LEN] is chip byte NVT_THP_HEADER_LEN-1.
     return nvt_read(c,c->map->event_buf+NVT_THP_HEADER_LEN-1,hdr,NVT_THP_PEEK_LEN);
