@@ -528,10 +528,12 @@ BLUETOOTH = Path(os.environ.get('QCA_BLUETOOTH_DIR') or
                  (ROOT / 'drivers/QcaBluetooth' if (ROOT / 'drivers/QcaBluetooth').is_dir() else DEVICE / 'drivers/QcaBluetooth'))
 require((BLUETOOTH / 'include/qbt.h').exists(), 'QcaBluetooth module directory')
 board_objects = []
+dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(ROOT / 'kits/Sm8550Platform'))
 for stem, extra in [('CpuFreqProbe', ()), ('ThermalProbe', ()), ('BoardClock', ()), ('GpuMemoryPool', ()), ('WifiProbe', ('-I', str(WIFI / 'include'))),
                     ('BluetoothProbe', ('-I', str(BLUETOOTH / 'include'), '-I', str(ROOT / 'kits/Sm8550Platform'))),
                     ('AdspProbe', ()), ('AudioProbe', ()),
                     ('BacklightProbe', ()), ('DisplayTimingProbe', ()), ('BatteryProbe', ()), ('KeyboardProbe', ()), ('QcomDevAuth', ()), ('ShengSleep', ()),
+                    ('ShengDpu9Backend', dpu9_extra),
                     # GPU power, GMU and the Metal accelerator publication (gpu-power, gpu-metal), as on iPadOS 17.
                     ('GpuPowerProbe', tuple(x for d in ('drivers/Adreno740', 'kits/ArmSmmu4K', 'kits/AdrenoFirmware', 'kits/AdrenoPM4',
                                                         'kits/Sm8550Platform') for x in ('-I', str(ROOT / d))))]:
@@ -891,7 +893,10 @@ sources = [ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', ROOT / 'driv
            ROOT / 'drivers/GopFramebuffer/NativeGOPPresenter.cpp', ROOT / 'drivers/GopFramebuffer/NativeGOPWire.h',
            ROOT / 'drivers/GopFramebuffer/NativeHalfCodes.h', ROOT / 'drivers/GopFramebuffer/NativeLatchSchedule.h',
            ROOT / 'drivers/GopFramebuffer/NativeScanReturn.h', ROOT / 'drivers/GopFramebuffer/NativeSnapshotPin.h',
-           ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', source,
+           ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', ROOT / 'drivers/GopFramebuffer/NativeDpuBackend.h', source,
+           KITS / 'ShengDpu9Backend.cpp',
+           ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Catalog.h', ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Planes.h',
+           ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Color.h', ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Sync.h',
            ROOT / 'scripts' / ABI_PATH.name, keystore_source, ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
            ROOT / f'scripts/hid-device-{BUILD}.json', hid_probe]
 sources += [KITS / name for name in ('CpuFreqProbe.cpp', 'CpuFreqSnapshot.h')]

@@ -548,6 +548,7 @@ extern void sheng_buttons_probe(void);
 extern void sheng_backlight_probe(void);
 extern "C" void sheng_keyboard_probe(void) __attribute__((weak_import));
 extern "C" void sheng_sleep_probe(void) __attribute__((weak_import));
+extern "C" void sheng_dpu9_backend_probe(void) __attribute__((weak_import));
 extern "C" void sheng_dpu_probe(void);
 // IOKit's busy services while the registry is not quiet: the network configuration names interfaces only once IOKit is quiet (or after its
 // 240 s limit), and the TimeSync clock manager waits for quiet too, so a service whose matching never ends holds up the network, TimeSync
@@ -646,6 +647,7 @@ void native_legacy_display_late_probe(void) {
     sheng_backlight_probe();
     if (sheng_keyboard_probe) sheng_keyboard_probe();
     if (sheng_sleep_probe) sheng_sleep_probe();
+    if (sheng_dpu9_backend_probe) sheng_dpu9_backend_probe();
     sheng_dpu_probe();
     native_hid_input_probe();
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
@@ -748,15 +750,12 @@ void native_legacy_display_late_probe(void) {
 }
 }
 
-// K70 (vermeer) has no ShengDpu9Backend/ShengDisplayStandby components: provide the optional board hooks that
-// GopFramebuffer 53f49cd5 declares weak_import so the kernel links, with hardware DPU vblank/UBWC/standby off
-// (the display keeps its existing DPU 2-pipe / GOP GPU-copy paths and timer).
+// K70 (vermeer) has no ShengDisplayStandby/ShengDp components: provide the optional board hooks that
+// GopFramebuffer 53f49cd5 and ShengDpu9Backend weakly import, with hardware DPU vblank/standby off and
+// no external DisplayPort so the internal DPU9 backend drives the panel with the software tick fallback.
 extern "C" int sheng_dpu_vblank_register(void (*)(void *),void *) {return -1;}
 extern "C" void sheng_dpu_vblank_arm(bool) {}
 extern "C" uint64_t sheng_dpu_vblank_last_abs(void) {return 0;}
 extern "C" void sheng_display_standby_notify(bool) {}
 extern "C" void sheng_display_standby_wait_awake(void) {}
-extern "C" bool native_dpu_ubwc_ready(void) {return false;}
-extern "C" void native_dpu_set_scanout_slot(unsigned,uint64_t) {}
-extern "C" bool native_dpu_retain_ubwc_companion(uint64_t,IOMemoryDescriptor **,uint32_t *,uint32_t *,uint32_t *,uint32_t *) {return false;}
-extern "C" bool native_dpu_ubwc_companion_matches(uint64_t,const IOMemoryDescriptor *,bool) {return true;}
+extern "C" bool sheng_dp_dpu_is_active(void) {return false;}
