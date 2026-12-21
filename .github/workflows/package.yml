@@ -298,6 +298,11 @@ jobs:
           # A clean checkout at a newer commit is reset to the core gitlink by
           # unixnu's recursive submodule update; a tracked edit makes it local.
           printf '\n' >> README.md
+          cd ../QcomGeniSpi
+          git fetch --depth 1 origin d73c35bae52f2404477c352239920ca5df8fba01
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d73c35bae52f2404477c352239920ca5df8fba01
+          printf '\n' >> README.md
           cd ../../..
           python3 - <<'EOF'
           from pathlib import Path
