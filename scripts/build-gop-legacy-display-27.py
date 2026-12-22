@@ -528,7 +528,7 @@ BLUETOOTH = Path(os.environ.get('QCA_BLUETOOTH_DIR') or
                  (ROOT / 'drivers/QcaBluetooth' if (ROOT / 'drivers/QcaBluetooth').is_dir() else DEVICE / 'drivers/QcaBluetooth'))
 require((BLUETOOTH / 'include/qbt.h').exists(), 'QcaBluetooth module directory')
 board_objects = []
-dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(ROOT / 'kits/Sm8550Platform'))
+dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(KITS))
 for stem, extra in [('CpuFreqProbe', ()), ('ThermalProbe', ()), ('BoardClock', ()), ('GpuMemoryPool', ()), ('WifiProbe', ('-I', str(WIFI / 'include'))),
                     ('BluetoothProbe', ('-I', str(BLUETOOTH / 'include'), '-I', str(ROOT / 'kits/Sm8550Platform'))),
                     ('AdspProbe', ()), ('AudioProbe', ()),
@@ -895,8 +895,8 @@ sources = [ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', ROOT / 'driv
            ROOT / 'drivers/GopFramebuffer/NativeScanReturn.h', ROOT / 'drivers/GopFramebuffer/NativeSnapshotPin.h',
            ROOT / 'drivers/GopFramebuffer/NativeTimedPresent.h', ROOT / 'drivers/GopFramebuffer/NativeDpuBackend.h', source,
            KITS / 'ShengDpu9Backend.cpp',
-           ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Catalog.h', ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Planes.h',
-           ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Color.h', ROOT / 'kits/Sm8550Platform/dpu/Sm8550Dpu9Sync.h',
+           KITS / 'dpu/Sm8550Dpu9Catalog.h', KITS / 'dpu/Sm8550Dpu9Planes.h',
+           KITS / 'dpu/Sm8550Dpu9Color.h', KITS / 'dpu/Sm8550Dpu9Sync.h',
            ROOT / 'scripts' / ABI_PATH.name, keystore_source, ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
            ROOT / f'scripts/hid-device-{BUILD}.json', hid_probe]
 sources += [KITS / name for name in ('CpuFreqProbe.cpp', 'CpuFreqSnapshot.h')]
