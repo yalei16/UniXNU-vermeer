@@ -267,6 +267,11 @@ jobs:
         # without copying while blanked. ButtonProbe invokes native_legacy_power_blank_toggle on the physical power key.
         run: python3 device/patches/native-display-power-blank.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 
+      - name: DPU soft latch confirmation
+        # Direct-scanout latch waits on CTL_FLUSH, which stays pending until the 50 ms fallback
+        # (20 FPS); gop-latch-us retires the flip after the requested microseconds instead.
+        run: python3 device/patches/dpu-soft-latch.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+
       - name: XnuPrelink native data placement
         # XnuPrelink 1e1e0f00 can move a native __DATA that no longer fits the original root __DATA hole into its own
         # __NATIVE_DATA root segment. The newer Adreno740 data makes the pinned 34c80648 layout overlap a retained kext.
