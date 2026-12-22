@@ -2314,6 +2314,10 @@ bool waitForGpuDemand(bool eligible, unsigned sleepMs, uint64_t lastT) {
     __atomic_fetch_add(&native_gpu_dcvs_extra[1], 1u, __ATOMIC_RELAXED);
     return true;
 }
+extern "C" volatile uint64_t native_adreno_wait_outer[5] __attribute__((weak_import));
+static uint64_t gpuWaitUs() {
+    return &native_adreno_wait_outer[0] ? __atomic_load_n(&native_adreno_wait_outer[1], __ATOMIC_RELAXED) : 0;
+}
 uint64_t gpuBusyTicks() {
     ShengGmuIo &io = gColdDevice.io;
     uint32_t hi = 0, lo = 0, hi2 = 0;
@@ -2409,6 +2413,7 @@ void gpuDcvsThread(void *, wait_result_t) {
     unsigned cur = native_gpu_perf_vote[0] ? native_gpu_perf_vote[0] : kGpuTop;
     native_gpu_dcvs[0] = 1; native_gpu_dcvs[1] = cur;
     uint64_t lastBusy = gpuBusyTicks(), lastT = mach_absolute_time(), idleSince = lastT;
+    uint64_t lastWait = gpuWaitUs();
     uint64_t runNs = 0, winBusy = 0, winNs = 0, atLevel[kGpuTop + 1] = {};
     ShengGpuDcvsState dcvsState = {};
     unsigned hold = 0;
@@ -2501,8 +2506,11 @@ void gpuDcvsThread(void *, wait_result_t) {
             : ringPendingNoMmio();
         const bool active = busyNs * 100 >= ns || ringPending || submitsChanged;
         const bool busyActive = busyNs * 100 >= ns * 3 || ringPending || submitsChanged;
-        // The busy counter reads near zero on this board (faint in every window), so pending ring work or new submits count as busy.
-        if (active && busyNs * 100 < ns) busyNs = ns;
+        // Fence waiters that slept on the GPU are GPU demand; the busy counter reads near zero on this board.
+        const uint64_t waitNow = gpuWaitUs();
+        const uint64_t waitNs = (waitNow - lastWait) * 1000;
+        lastWait = waitNow;
+        if (busyNs < waitNs) busyNs = waitNs > ns ? ns : waitNs;
         winBusy += busyNs; winNs += ns;
         ++seen;
         if (busyNs) {
