@@ -2491,7 +2491,7 @@ void gpuDcvsThread(void *, wait_result_t) {
         if (busyNs > ns) busyNs = ns;
         lastBusy = busy; lastT = t;
         if (!ns) continue;
-        winBusy += busyNs; winNs += ns; atLevel[cur] += ns;
+        atLevel[cur] += ns;
         const uint32_t nowSubmits = gpuSubmits();
         const bool submitsChanged = nowSubmits != lastSubmits;
         lastSubmits = nowSubmits;
@@ -2501,6 +2501,9 @@ void gpuDcvsThread(void *, wait_result_t) {
             : ringPendingNoMmio();
         const bool active = busyNs * 100 >= ns || ringPending || submitsChanged;
         const bool busyActive = busyNs * 100 >= ns * 3 || ringPending || submitsChanged;
+        // The busy counter reads near zero on this board (faint in every window), so pending ring work or new submits count as busy.
+        if (active && busyNs * 100 < ns) busyNs = ns;
+        winBusy += busyNs; winNs += ns;
         ++seen;
         if (busyNs) {
             ++seenBusy;
