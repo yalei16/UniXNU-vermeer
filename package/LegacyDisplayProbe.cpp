@@ -757,6 +757,8 @@ extern "C" void sheng_dpu_vblank_arm(bool) {}
 extern "C" uint64_t sheng_dpu_vblank_last_abs(void) {return 0;}
 extern "C" void sheng_display_standby_notify(bool) {}
 extern "C" void sheng_display_standby_wait_awake(void) {}
+// K70 has no ShengDp display-port component: the DPU9 backend asks it before allowing DMA4/5.
+extern "C" bool sheng_dp_dpu_is_active(void) {return false;}
 // native_dpu_ubwc_ready / set_scanout_slot / retain_ubwc_companion / ubwc_companion_matches are
 // provided by ShengDpu9Backend.cpp (built into this archive); only the GopFramebuffer vblank and
 // standby weak hooks stay stubbed here.
