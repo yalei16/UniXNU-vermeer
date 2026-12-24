@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/NativeMetal
-          ref: 24d15979cf470f90b312c2c5db42f41a80638e0b
+          ref: 349bfcfeed21fd55cd4c430c852b0ff76539a725
           path: NativeMetal
 
       - name: uefi checkout cache
