@@ -313,6 +313,19 @@ jobs:
           p.write_text(s.replace(old, old + "    '0096-consumer-worker-start.patch',\n", 1))
           EOF
 
+      - name: ArmCpu pin
+        # ArmCpu 7620b65 (sheng main): configure boot SPI IPIs on the boot CPU and
+        # raise the timer PPI priority (GICR 0x418 priority 0x60 instead of 0x80).
+        run: |
+          cd UniXNU/drivers/ArmCpu
+          git fetch --depth 1 origin 7620b6517dd101e13467d1bf7eb27602ea6b2d2a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7620b6517dd101e13467d1bf7eb27602ea6b2d2a
+          # A clean checkout at a newer commit is reset to the core gitlink by
+          # unixnu's recursive submodule update; a tracked edit makes it local.
+          printf '\n' >> README.md
+          cd ../../..
+
       - name: adreno vermeer GMU delta patch
         # vermeer's GMU window is 0x3d68000 (dts/vermeer.dts), not sheng's 0x3d6a000: the GMU offsets derived from
         # the GPU register dwords subtract 0x68000, not 0x6a000 (GMU_ALWAYS_ON_COUNTER, AHB fence status).
