@@ -334,6 +334,32 @@ static bool validateAndPlan(const Dpu9State &st, const native_dpu::LayerDesc *la
         }
     }
     const bool allowDma45 = !(&sheng_dp_dpu_is_active && sheng_dp_dpu_is_active());
+    // A single-LM panel may be left by the boot loader with the layer split across two
+    // SSPP pipes in the same LM stage (K70: VIG0 x=0..720 and VIG1 x=720..1440 in LM0
+    // stage 5). Program both halves explicitly instead of one full-width pipe.
+    if (st.topo.mixers == 1u && (st.topo.width & 1u) == 0u && st.topo.width >= 64u) {
+        unsigned activeCount = 0u, only = 0u;
+        for (unsigned i = 0; i < count; ++i) {
+            if (!layers[i].active) continue;
+            ++activeCount;
+            only = i;
+        }
+        const auto &L = layers[only];
+        if (activeCount == 1u && !L.video.enabled() && !L.ubwc.active &&
+            geom[only].dx == 0u && geom[only].dw == st.topo.width &&
+            geom[only].dy == 0u && geom[only].dh == st.topo.height && !geom[only].scaled()) {
+            const uint16_t half = static_cast<uint16_t>(st.topo.width / 2u);
+            const uint16_t full = static_cast<uint16_t>(st.topo.width);
+            const uint16_t height = static_cast<uint16_t>(st.topo.height);
+            plan = {};
+            plan.count = 2u;
+            plan.activeMask = 1u;
+            plan.pipeMask = 3u;
+            plan.items[0] = {0u, 0u, static_cast<uint8_t>(only), 0u, 5u, 0u, 0u, half, 0u, height};
+            plan.items[1] = {1u, 0u, static_cast<uint8_t>(only), 0u, 5u, 0u, half, full, 0u, height};
+            return true;
+        }
+    }
     return sm8550_dpu9::rm::allocate(st.topo, active, geom, video, caps, allowDma45, true, plan);
 }
 
@@ -473,7 +499,7 @@ static void programPipeFull(Dpu9State &st, const sm8550_dpu9::rm::Assign &a,
 static void programCtl0Mixers(Dpu9State &st, const sm8550_dpu9::rm::Plan &plan, bool blank) {
     const uint32_t ctl = sm8550_dpu9::ctlBase(0u);
     uint32_t fetchActive = 0u;
-    uint32_t flushMask = kCtlFlushLm0 | kCtlFlushLm1;
+    uint32_t flushMask = (st.topo.mixers >= 2u) ? (kCtlFlushLm0 | kCtlFlushLm1) : kCtlFlushLm0;
 
     for (unsigned s = 0; s < st.topo.mixers; ++s) {
         uint32_t ext[5] = {};
@@ -625,7 +651,7 @@ static bool dpu9Present(void *ctx, const native_dpu::LayerDesc *layers, uint32_t
     const bool reusePlan = fastFlip && st->hasLayout && !st->blanked && st->lastLayout.matches(nextLayout);
 
     if (reusePlan) {
-        uint32_t flushMask = 0u;
+        uint32_t flushMask = (st->topo.mixers >= 2u) ? (kCtlFlushLm0 | kCtlFlushLm1) : kCtlFlushLm0;
         for (unsigned i = 0; i < st->lastPlan.count; ++i) {
             const auto &a = st->lastPlan.items[i];
             programPipeAddresses(*st, a, layers[a.layer]);
