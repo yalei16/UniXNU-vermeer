@@ -2511,6 +2511,9 @@ void gpuDcvsThread(void *, wait_result_t) {
         const uint64_t waitNs = (waitNow - lastWait) * 1000;
         lastWait = waitNow;
         if (busyNs < waitNs) busyNs = waitNs > ns ? ns : waitNs;
+        // A new submit or pending ring work is a GPU frame too: the GMU busy counter and wait_outer
+        // can both stay near zero on this board, so count that window as busy and let DCVS scale up.
+        if (busyNs * 100 < ns && (submitsChanged || ringPending)) busyNs = ns;
         winBusy += busyNs; winNs += ns;
         ++seen;
         if (busyNs) {
