@@ -750,11 +750,9 @@ void native_legacy_display_late_probe(void) {
 }
 }
 
-// K70 (vermeer) has no ShengDisplayStandby/ShengDp component: provide the optional vblank and standby
-// board hooks that GopFramebuffer 53f49cd5 declares weak_import, with hardware DPU vblank/standby off.
-extern "C" int sheng_dpu_vblank_register(void (*)(void *),void *) {return -1;}
-extern "C" void sheng_dpu_vblank_arm(bool) {}
-extern "C" uint64_t sheng_dpu_vblank_last_abs(void) {return 0;}
+// K70 (vermeer) has no ShengDisplayStandby/ShengDp component: provide the optional standby
+// board hooks that GopFramebuffer 53f49cd5 declares weak_import. The vblank hooks live in
+// ShengDpu9Backend.cpp (real MDSS INTF_1 VSYNC on GIC SPI 83).
 extern "C" void sheng_display_standby_notify(bool) {}
 extern "C" void sheng_display_standby_wait_awake(void) {}
 // K70 has no ShengDp display-port component: the DPU9 backend asks it before allowing DMA4/5.
