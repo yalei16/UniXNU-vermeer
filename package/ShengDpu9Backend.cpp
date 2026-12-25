@@ -498,11 +498,19 @@ static void programPipeFull(Dpu9State &st, const sm8550_dpu9::rm::Assign &a,
 
 // Experimental flush triggers for command-mode panels whose CTL_FLUSH bits do not
 // clear with the plain pipe/LM mask (dpu9-flush-mode boot arg, 0 = current behaviour).
+// Mainline dpu_hw_ctl_trigger_flush_v1 (DPU >= 5) sets summary bits in CTL_FLUSH:
+// BIT(31) for CTL_INTF_FLUSH, BIT(30) for CTL_PERIPH_FLUSH, BIT(17) CTL_FLUSH_MASK_CTL
+// for a mixer flush; command mode then writes CTL_START. K70's active interface is
+// INTF_1 (CTL_INTF_MASTER = 0x2), so its per-interface flush bit is BIT(1).
 //   1: CTL_INTF_FLUSH(INTF_1) + CTL_FLUSH + CTL_START
 //   2: CTL_INTF_FLUSH + CTL_PERIPH_FLUSH + CTL_FLUSH + CTL_START
 //   3: CTL_FLUSH + CTL_START
 //   4: CTL_INTF_FLUSH(bit0) + CTL_FLUSH + CTL_START
 //   5: CTL_PERIPH_FLUSH + CTL_FLUSH
+//   6: full v1 flush: INTF_1 + PERIPH_1 + BIT(31)|BIT(30)|BIT(17) + CTL_START
+//   7: INTF_1 + BIT(31)|BIT(17) + CTL_START (no PERIPH)
+//   8: BIT(17) summary + CTL_START only (no INTF/PERIPH flush)
+//   9: full v1 flush without CTL_START
 static uint32_t dpu9FlushMode() {
 #ifndef SHENG_DPU9_HOST_TEST
     static uint32_t mode = 0xffffffffu;
@@ -516,17 +524,29 @@ static uint32_t dpu9FlushMode() {
 #endif
 }
 
-static void dpu9TriggerFlush(Dpu9State &st, uint32_t flushMask) {
+static uint32_t dpu9TriggerFlush(Dpu9State &st, uint32_t flushMask) {
     const uint32_t ctl = sm8550_dpu9::ctlBase(0u);
     const uint32_t mode = dpu9FlushMode();
+    constexpr uint32_t kFlushIntfSummary   = 1u << 31;
+    constexpr uint32_t kFlushPeriphSummary = 1u << 30;
+    constexpr uint32_t kFlushCtlMixer      = 1u << 17;
+    constexpr uint32_t kIntf1              = 1u << 1;
     if (mode == 1u || mode == 2u) st.io.wrMdp(st.io.cookie, ctl + 0x110u, 2u);
     if (mode == 4u) st.io.wrMdp(st.io.cookie, ctl + 0x110u, 1u);
     if (mode == 2u || mode == 5u) st.io.wrMdp(st.io.cookie, ctl + 0x128u, 2u);
+    if (mode == 6u || mode == 7u || mode == 9u) st.io.wrMdp(st.io.cookie, ctl + 0x110u, kIntf1);
+    if (mode == 6u || mode == 9u) st.io.wrMdp(st.io.cookie, ctl + 0x128u, kIntf1);
     st.io.barrier(st.io.cookie);
-    st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlFlush, flushMask);
-    if (mode == 1u || mode == 2u || mode == 3u || mode == 4u)
+    uint32_t mask = flushMask;
+    if (mode == 6u || mode == 7u || mode == 9u) mask |= kFlushIntfSummary | kFlushCtlMixer;
+    if (mode == 6u || mode == 9u) mask |= kFlushPeriphSummary;
+    if (mode == 8u) mask |= kFlushCtlMixer;
+    st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlFlush, mask);
+    if (mode == 1u || mode == 2u || mode == 3u || mode == 4u ||
+        mode == 6u || mode == 7u || mode == 8u)
         st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlStart, 1u);
     st.io.barrier(st.io.cookie);
+    return mask;
 }
 
 static void programCtl0Mixers(Dpu9State &st, const sm8550_dpu9::rm::Plan &plan, bool blank) {
@@ -560,8 +580,7 @@ static void programCtl0Mixers(Dpu9State &st, const sm8550_dpu9::rm::Plan &plan, 
 
     st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlFetchPipeActive, fetchActive);
     st.io.barrier(st.io.cookie);
-    dpu9TriggerFlush(st, flushMask);
-    st.pendingFlushMask = flushMask;
+    st.pendingFlushMask = dpu9TriggerFlush(st, flushMask);
 }
 
 static bool dpu9Start(void *ctx, uint32_t width, uint32_t height, uint32_t hz) {
@@ -690,8 +709,7 @@ static bool dpu9Present(void *ctx, const native_dpu::LayerDesc *layers, uint32_t
             flushMask |= sm8550_dpu9::rm::ctlFlushBit(a.pipe);
         }
         st->io.barrier(st->io.cookie);
-        dpu9TriggerFlush(*st, flushMask);
-        st->pendingFlushMask = flushMask;
+        st->pendingFlushMask = dpu9TriggerFlush(*st, flushMask);
         ++st->fastFlips;
     } else {
         sm8550_dpu9::rm::Plan plan{};
