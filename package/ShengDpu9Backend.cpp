@@ -496,6 +496,39 @@ static void programPipeFull(Dpu9State &st, const sm8550_dpu9::rm::Assign &a,
     programPipeAddresses(st, a, L);
 }
 
+// Experimental flush triggers for command-mode panels whose CTL_FLUSH bits do not
+// clear with the plain pipe/LM mask (dpu9-flush-mode boot arg, 0 = current behaviour).
+//   1: CTL_INTF_FLUSH(INTF_1) + CTL_FLUSH + CTL_START
+//   2: CTL_INTF_FLUSH + CTL_PERIPH_FLUSH + CTL_FLUSH + CTL_START
+//   3: CTL_FLUSH + CTL_START
+//   4: CTL_INTF_FLUSH(bit0) + CTL_FLUSH + CTL_START
+//   5: CTL_PERIPH_FLUSH + CTL_FLUSH
+static uint32_t dpu9FlushMode() {
+#ifndef SHENG_DPU9_HOST_TEST
+    static uint32_t mode = 0xffffffffu;
+    if (mode == 0xffffffffu) {
+        unsigned v = 0u;
+        mode = PE_parse_boot_argn("dpu9-flush-mode", &v, sizeof v) ? v : 0u;
+    }
+    return mode;
+#else
+    return 0u;
+#endif
+}
+
+static void dpu9TriggerFlush(Dpu9State &st, uint32_t flushMask) {
+    const uint32_t ctl = sm8550_dpu9::ctlBase(0u);
+    const uint32_t mode = dpu9FlushMode();
+    if (mode == 1u || mode == 2u) st.io.wrMdp(st.io.cookie, ctl + 0x110u, 2u);
+    if (mode == 4u) st.io.wrMdp(st.io.cookie, ctl + 0x110u, 1u);
+    if (mode == 2u || mode == 5u) st.io.wrMdp(st.io.cookie, ctl + 0x128u, 2u);
+    st.io.barrier(st.io.cookie);
+    st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlFlush, flushMask);
+    if (mode == 1u || mode == 2u || mode == 3u || mode == 4u)
+        st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlStart, 1u);
+    st.io.barrier(st.io.cookie);
+}
+
 static void programCtl0Mixers(Dpu9State &st, const sm8550_dpu9::rm::Plan &plan, bool blank) {
     const uint32_t ctl = sm8550_dpu9::ctlBase(0u);
     uint32_t fetchActive = 0u;
@@ -527,8 +560,7 @@ static void programCtl0Mixers(Dpu9State &st, const sm8550_dpu9::rm::Plan &plan, 
 
     st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlFetchPipeActive, fetchActive);
     st.io.barrier(st.io.cookie);
-    st.io.wrMdp(st.io.cookie, ctl + sm8550_dpu9::kCtlFlush, flushMask);
-    st.io.barrier(st.io.cookie);
+    dpu9TriggerFlush(st, flushMask);
     st.pendingFlushMask = flushMask;
 }
 
@@ -658,8 +690,7 @@ static bool dpu9Present(void *ctx, const native_dpu::LayerDesc *layers, uint32_t
             flushMask |= sm8550_dpu9::rm::ctlFlushBit(a.pipe);
         }
         st->io.barrier(st->io.cookie);
-        st->io.wrMdp(st->io.cookie, sm8550_dpu9::ctlBase(0u) + sm8550_dpu9::kCtlFlush, flushMask);
-        st->io.barrier(st->io.cookie);
+        dpu9TriggerFlush(*st, flushMask);
         st->pendingFlushMask = flushMask;
         ++st->fastFlips;
     } else {
