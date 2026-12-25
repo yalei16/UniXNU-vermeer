@@ -1,7 +1,6 @@
 # Board patch paths for xnu-12377, one per line in application order.
 vermeer-framebuffer-console.patch
 vermeer-mountroot-diagnostic.patch
-vermeer-jetsam-thread-wake-guard.patch
 zzye-sheng-cpu-idle.patch
 zzyf-sheng-amp.patch
 source-storage-runtime.patch
