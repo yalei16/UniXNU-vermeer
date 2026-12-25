@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
-          ref: 47657585ad2b357de7d544e7bd94057d0cef6c13
+          ref: f383c9fad229bee0e9b2161fd05c6eaf78bc858e
           path: UniXNU
           submodules: recursive
 
@@ -274,29 +274,6 @@ jobs:
           p.write_text(s.replace(old, new, 1))
           PY
 
-      - name: 12 GiB owned memory build limits
-        # Pinned UniXNU build validator and its DarwinBoot submodule both cap the requested window at 8 GiB;
-        # the K70 has 16 GiB and the 12 GiB window is 0x300000000. DarwinBoot already uses u64 throughout.
-        run: |
-          python3 - UniXNU/scripts/unixnu/devicetree.py <<'PY'
-          import sys
-          from pathlib import Path
-          p = Path(sys.argv[1]); s = p.read_text()
-          old = 'if not 0x10000000 <= size <= 0x200000000 or size % 0x200000:\n            raise Error(\'Owned memory must be 256 MiB to 8 GiB in 2 MiB steps\')'
-          new = 'if not 0x10000000 <= size <= 0x400000000 or size % 0x200000:\n            raise Error(\'Owned memory must be 256 MiB to 16 GiB in 2 MiB steps\')'
-          assert old in s, 'owned memory limit anchor missing'
-          p.write_text(s.replace(old, new, 1))
-          PY
-          python3 - UniXNU/drivers/DarwinBoot/DarwinBootPkg/Driver/WindowSize.h <<'PY'
-          import sys
-          from pathlib import Path
-          p = Path(sys.argv[1]); s = p.read_text()
-          old = 'size <= 0x200000000ULL'
-          new = 'size <= 0x400000000ULL'
-          assert old in s, 'DarwinBoot window limit anchor missing'
-          p.write_text(s.replace(old, new, 1))
-          PY
-
       - name: native display power blank
         # The K70 has no controllable backlight; blank the scanout inside NativeLegacyDisplay instead and retire swaps
         # without copying while blanked. ButtonProbe invokes native_legacy_power_blank_toggle on the physical power key.
@@ -338,15 +315,6 @@ jobs:
           # A clean checkout at a newer commit is reset to the core gitlink by
           # unixnu's recursive submodule update; a tracked edit makes it local.
           printf '\n' >> README.md
-          cd ../../..
-          python3 - <<'EOF'
-          from pathlib import Path
-          p = Path('UniXNU/scripts/build-adreno-metal-bridge.py')
-          s = p.read_text()
-          old = "    '0014-runtime-m65-compact-descriptor-pool-and-slabs.patch',\n"
-          assert old in s and '0096-consumer-worker-start.patch' not in s
-          p.write_text(s.replace(old, old + "    '0096-consumer-worker-start.patch',\n", 1))
-          EOF
 
       - name: ArmCpu pin
         # ArmCpu 7620b65 (sheng main): configure boot SPI IPIs on the boot CPU and
