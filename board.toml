@@ -127,8 +127,6 @@ CI_ENABLE_METAL_GPU = "0"
 "dtb" = "build/vermeer/vermeer.dtb"
 
 ["bootimg"."image"]
-header_version = 4
-embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
 ramdisk_max_bytes = 199229440
 
