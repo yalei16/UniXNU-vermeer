@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Redmi K70 (vermeer, SM8550) board device tree for the UniXNU ADT.
+//
+// Values come from the stock ABL device tree (firmware/dtb/vermeer.dtb,
+// HyperOS OS3.0.307.0.WNKCNXM, 808716 bytes, sha256 b983bc0d...), the stock
+// uefiplat.cfg, and the on-device Linux tree used by this repository's
+// earlier Kali work (panel n11_42_02_0a, msm.vermeer_dsi_scale=100).
+//
+// This file only describes what XNU/UniXNU needs. It is NOT the boot-image
+// device tree: the boot image carries the stock ABL blob (prepare-vermeer-
+// firmware-dtb.py), because ABL keeps scanning out the splash from it.
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+/ {
+    model = "Redmi K70";
+    compatible = "xiaomi,vermeer", "qcom,sm8550";
+
+    // FastConnect 7800 (WCN7850): same radio as the Pad 6S Pro.
+    // WifiProbe fills local-mac-address at runtime.
+    wlan {
+        compatible = "qcom,wcn7850";
+        unixnu,adt-name = "wlan";
+        status = "okay";
+    };
+
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        transport-speed = <3200000>;
+        status = "okay";
+    };
+
+    // 16 GiB part, but DarwinBoot can only adopt one contiguous range and the
+    // low bank is fragmented by the modem/DSP carveouts below 4 GiB. The
+    // community K70 port measured that a 2 GiB declaration is what the
+    // boot page tables and [payload.adt] owned_memory_size (256 MiB) agree
+    // with; a larger ADT range moved the kernel to a high bank and faulted
+    // in arm_vm_init. Raise both together, never one alone.
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0x80000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        // ABL leaves the panel scanning out of this buffer. Without this node
+        // the firmware's display reservation is cleared and the panel goes
+        // black even though GOP is published.
+        splash_region: framebuffer@b8000000 {
+            label = "cont_splash_region";
+            reg = <0 0xb8000000 0 0x2b00000>;
+            no-map;
+        };
+        // ZAP micro-code reservation, same address as the stock tree.
+        gpu_micro_code_region: gpu-micro-code@9b09a000 {
+            reg = <0 0x9b09a000 0 0x2000>;
+            no-map;
+        };
+        // Command DB the GMU driver reads its votes from. The address and size
+        // are the stock ABL tree's aop_cmd_db_region.
+        aop_cmd_db_region: aop-cmd-db-region@81c60000 {
+            compatible = "qcom,cmd-db";
+            reg = <0 0x81c60000 0 0x20000>;
+            no-map;
+        };
+    };
+};
+
+// Stock topology: cpu0-2 A510 (E), cpu3-4 A715, cpu5-6 A710, cpu7 X3 (P).
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "P"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };
+
+// UFS controller and PHY are at the standard SM8550 addresses
+// (ufshc@1d84000, ufsphy@1d80000). The K70's part is SK hynix, not Samsung.
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };
+
+// GPU/GMU/SMMU: same Adreno 740 as the Pad 6S Pro, but the stock vermeer
+// windows differ from the shared dtsi:
+//   gpu cx_misc  0x3d9e000 (shared dtsi calls it cx_mem, same address)
+//   gmu          0x3d68000 + 0x37000 (shared dtsi: 0x3d6a000 + 0x35000)
+//   RSC/AO block 0x3d40000 (shared dtsi rscc: 0x3d50000)
+//   gmu_pdc      0xb280000 (same)
+// The window names are kept as gmu/rscc/gmu_pdc so the A740 input generator
+// (prepare-vermeer-gmu.py) can reuse the sheng/SoC register source. Whether
+// 0x3d40000 has the RSC registers at offset 0 is the first thing to check on
+// hardware; if the GMU does not boot, compare against the vendor name
+// gmu_ao_blk_dec0 before touching anything else.
+&gpu {
+    reg = <0 0x3d00000 0 0x40000>, <0 0x3d9e000 0 0x1000>, <0 0x3d61000 0 0x800>;
+    reg-names = "kgsl_3d0_reg_memory", "cx_mem", "cx_dbgc";
+    operating-points-v2 = <&gpu_opp_table>;
+    status = "okay";
+    zap-shader {
+        memory-region = <&gpu_micro_code_region>;
+        firmware-name = "qcom/sm8550/vermeer/a740_zap.mbn";
+    };
+
+    // Frequencies, ARC levels and ACD words are the K70 vendor table
+    // (qcom,gpu-pwrlevels-0) and match the SM8550 mainline OPP table.
+    // The 719 MHz bin is left out: mainline marks the top bin unqualified
+    // for A740 speedbin and the driver must not vote a level it cannot
+    // guarantee. Levels are RPMH_REGULATOR_LEVEL_* numeric values.
+    gpu_opp_table: opp-table {
+        compatible = "operating-points-v2";
+
+        opp-680000000 {
+            opp-hz = /bits/ 64 <680000000>;
+            opp-level = <192>;            /* SVS_L1 */
+            opp-peak-kBps = <16500000>;
+            qcom,opp-acd-level = <0x882e5ffd>;
+        };
+        opp-615000000 {
+            opp-hz = /bits/ 64 <615000000>;
+            opp-level = <144>;            /* SVS_L0 */
+            opp-peak-kBps = <12449218>;
+            qcom,opp-acd-level = <0xa82f5ffd>;
+        };
+        opp-550000000 {
+            opp-hz = /bits/ 64 <550000000>;
+            opp-level = <128>;            /* SVS */
+            opp-peak-kBps = <10687500>;
+            qcom,opp-acd-level = <0xe0285ffd>;
+        };
+        opp-475000000 {
+            opp-hz = /bits/ 64 <475000000>;
+            opp-level = <80>;             /* LOW_SVS_L1 */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xe0285ffd>;
+        };
+        opp-401000000 {
+            opp-hz = /bits/ 64 <401000000>;
+            opp-level = <64>;             /* LOW_SVS */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xc02a5ffd>;
+        };
+        opp-348000000 {
+            opp-hz = /bits/ 64 <348000000>;
+            opp-level = <60>;             /* LOW_SVS_D0 */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xe02b5ffd>;
+        };
+        opp-295000000 {
+            opp-hz = /bits/ 64 <295000000>;
+            opp-level = <56>;             /* LOW_SVS_D1 */
+            opp-peak-kBps = <6074218>;
+            qcom,opp-acd-level = <0xe02d5ffd>;
+        };
+        opp-220000000 {
+            opp-hz = /bits/ 64 <220000000>;
+            opp-level = <52>;             /* LOW_SVS_D2 */
+            opp-peak-kBps = <2136718>;
+            qcom,opp-acd-level = <0xc02f5ffd>;
+        };
+    };
+};
+
+&gmu {
+    reg = <0 0x3d68000 0 0x37000>, <0 0x3d40000 0 0x10000>, <0 0xb280000 0 0x10000>;
+    reg-names = "gmu", "rscc", "gmu_pdc";
+    operating-points-v2 = <&gmu_opp_table>;
+    status = "okay";
+
+    // K70 vendor qcom,gmu-freq-table: (220.2 MHz, LOW_SVS), (550 MHz, SVS).
+    gmu_opp_table: opp-table {
+        compatible = "operating-points-v2";
+
+        opp-550000000 {
+            opp-hz = /bits/ 64 <550000000>;
+            opp-level = <128>;            /* SVS */
+        };
+        opp-220000000 {
+            opp-hz = /bits/ 64 <220000000>;
+            opp-level = <64>;             /* LOW_SVS */
+        };
+    };
+};
+
+&gpu_smmu { status = "okay"; };

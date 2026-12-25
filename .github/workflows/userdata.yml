@@ -1,0 +1,97 @@
+﻿name: userdata
+
+# Builds the macOS root image (OS + SystemOS windows) for the `userdata`
+# partition, converts it to an Android sparse image, and uploads it.
+# Runs on Linux: the udif decoder is portable and no Xcode is needed.
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "OS profile"
+        type: choice
+        options: ["macos-27"]
+        default: "macos-27"
+
+permissions:
+  contents: read
+
+jobs:
+  userdata:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 47657585ad2b357de7d544e7bd94057d0cef6c13
+          path: UniXNU
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: tools
+        run: |
+          brew install blacktop/tap/ipsw
+          for t in aea hdiutil python3; do
+            command -v "$t" >/dev/null || { echo "missing $t"; exit 1; }
+          done
+
+      - name: fetch modules
+        working-directory: device
+        run: python3 ../UniXNU/unixnu fetch -D .
+
+      - name: build userdata image
+        working-directory: device
+        run: python3 ../UniXNU/unixnu userdata -D . --os "${{ inputs.os }}"
+
+      - name: convert to Android sparse
+        working-directory: device
+        run: |
+          img=$(find ../UniXNU/out/vermeer -path '*/userdata/userdata-root.img' | head -1)
+          test -n "$img"
+          ls -lh "$img"
+          out="${img%.img}.simg"
+          python3 scripts/make-sparse-root-image.py "$img" "$out"
+          ls -lh "$out"
+          # BSD stat has no -c; wc is portable.
+          size=$(wc -c < "$out" | tr -d ' ')
+          echo "sparse_bytes=$size" >> "$GITHUB_ENV"
+          dir=$(dirname "$out")
+          mkdir -p "$dir/split"
+          # GitHub rejects an artifact over 10 GiB; 5 GiB parts stay clear.
+          split -b 5000m "$out" "$dir/split/part."
+          rm -f "$out"
+          find "$dir/split" -ls
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part1
+          retention-days: 3
+          if-no-files-found: error
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.aa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part2
+          retention-days: 3
+          if-no-files-found: error
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.ab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part3
+          retention-days: 3
+          if-no-files-found: ignore
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.ac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: userdata-part4
+          retention-days: 3
+          if-no-files-found: ignore
+          path: UniXNU/out/vermeer/*/*/userdata/split/part.ad

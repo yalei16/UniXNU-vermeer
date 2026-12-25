@@ -1,0 +1,462 @@
+name: package
+
+# UniXNU-sheng-based macOS packaging for the Redmi K70 (vermeer), with UniXNU
+# (core main), NativeMetal and uefi-vermeer checkouts beside it. Based on
+# UniXNU/UniXNU-sheng's package.yml, retargeted to vermeer hardware.
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "OS profile of the images"
+        type: choice
+        options: ["macos", "27", "26", "17"]
+        default: "macos"
+      page_size:
+        description: "CPU page size (16k/4k hybrid default for macos/27; 4k optional or required for 26/17)"
+        type: choice
+        options: ["16k", "4k"]
+        default: "16k"
+      unixnu_ref:
+        description: "UniXNU core ref (empty: match this branch if it exists on UniXNU/UniXNU, else main)"
+        type: string
+        default: ""
+      init_data:
+        description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
+        type: boolean
+        default: true
+      data_size_gib:
+        description: "Optional Data partition size in GiB (empty: board.toml default)"
+        type: string
+        default: ""
+      unique_chip_id:
+        description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else default 00000001)"
+        type: string
+        default: ""
+      data_seed_url:
+        description: "Optional original data.dbr URL for an existing installation; otherwise use the saved cache"
+        type: string
+        default: ""
+      data_seed_sha256:
+        description: "Required SHA-256 when data_seed_url is supplied"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: resolve refs and build paths
+        id: refs
+        env:
+          INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          OS_INPUT: ${{ inputs.os }}
+          PAGE_INPUT: ${{ inputs.page_size }}
+        run: |
+          resolve_ref() {
+            local repo="$1"
+            local override="$2"
+            if [ -n "$override" ]; then
+              echo "$override"
+              return
+            fi
+            if [ -n "$BRANCH_NAME" ] && git ls-remote --exit-code --heads "https://github.com/$repo.git" "$BRANCH_NAME" >/dev/null 2>&1; then
+              echo "$BRANCH_NAME"
+            else
+              echo "main"
+            fi
+          }
+          UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
+          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
+          EFFECTIVE_PAGE="$PAGE_INPUT"
+          case "$OS_INPUT" in
+            macos)
+              OS_DIR="macos-27.3-26C5035r"
+              CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "vermeer_macos_4k" || echo "vermeer_macos")
+              USES_SEED="true"
+              ;;
+            27)
+              OS_DIR="ipados-27.0.1-24A446"
+              CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "sheng_ipados27_4k" || echo "sheng_ipados27")
+              USES_SEED="true"
+              ;;
+            26)
+              OS_DIR="ipados-26.2-23F84"
+              CFG_DIR="sheng_ipados26"
+              EFFECTIVE_PAGE="4k"
+              USES_SEED="false"
+              ;;
+            17)
+              OS_DIR="ipados-17.0-21A5248v"
+              CFG_DIR="sheng"
+              EFFECTIVE_PAGE="4k"
+              USES_SEED="false"
+              ;;
+          esac
+          {
+            echo "unixnu_ref=$UNIXNU_REF"
+            echo "nativemetal_ref=$NATIVEMETAL_REF"
+            echo "os_dir=$OS_DIR"
+            echo "cfg_dir=$CFG_DIR"
+            echo "effective_page=$EFFECTIVE_PAGE"
+            echo "uses_seed=$USES_SEED"
+            echo "work_dir=UniXNU/out/vermeer/$OS_DIR/$CFG_DIR"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ steps.refs.outputs.unixnu_ref }}
+          path: UniXNU
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/NativeMetal
+          ref: ${{ steps.refs.outputs.nativemetal_ref }}
+          path: NativeMetal
+      - name: uefi checkout cache
+        id: uefi-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: uefi-vermeer
+          key: uefi-vermeer-dba0e5fb-v1
+
+      - uses: actions/checkout@v4
+        if: steps.uefi-cache.outputs.cache-hit != 'true'
+        with:
+          repository: yalei16/uefi-vermeer
+          ref: dba0e5fbfcfd49739a9bc91f713f923f63645718
+          path: uefi-vermeer
+          submodules: recursive
+
+      - name: save uefi checkout cache
+        if: steps.uefi-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: uefi-vermeer
+          key: uefi-vermeer-dba0e5fb-v1
+
+      - name: K70 DRAM size patch
+        run: |
+          # The pinned fork still carries the sheng second-bank size (0x3B300000).
+          # vermeer's ADT ends that bank at 0x880000000 + 0x38700000; the extra
+          # 0x42C0000 is unbacked, and UEFI put page tables there (abort on walk).
+          f=uefi-vermeer/Platforms/Xiaomi/vermeerPkg/Library/MemoryMapLib/MemoryMapLib.c
+          python3 - "$f" <<'EOF'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1]); s = p.read_text()
+          assert '0x880000000, 0x3B300000' in s, 'memory map already patched?'
+          s = s.replace('0x880000000, 0x3B300000', '0x880000000, 0x38700000')
+
+          def sub(old, new):
+              global s
+              assert old in s, f'memory map: missing {old[:44]}'
+              s = s.replace(old, new)
+
+          # Three low-bank ranges the stock map calls RAM but this K70 does not back (Linux iomem):
+          # 0xC8000000-0xC81FFFFF (ramoops), 0xCEA00000-0xD49FFFFF (96 MiB reserved), 0xD4A80000 and up,
+          # and the whole 0xE671D000-0xFF7FFFFF. They went unnoticed while the DXE allocator never left the
+          # 0xBAB00000 heap; with one more bank in the pool it reached 0xF37A0000 (inside 0xE671D000) and
+          # took a synchronous external abort right after the boot menu.
+          sub('  {"DRAM gap 0xC7CC0000", 0xC7CC0000, 0x05040000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n',
+              '  {"DRAM gap 0xC7CC0000", 0xC7CC0000, 0x00340000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+              '  {"DRAM gap 0xC8200000", 0xC8200000, 0x04B00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n')
+          sub('  {"DRAM gap 0xCCF80000", 0xCCF80000, 0x07D80000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n',
+              '  {"DRAM gap 0xCCF80000", 0xCCF80000, 0x01A80000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+              '  {"DRAM gap 0xD4A00000", 0xD4A00000, 0x00080000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n')
+          sub('  {"DRAM gap 0xE671D000", 0xE671D000, 0x190E3000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n',
+              '  {"DRAM gap 0xE671D000", 0xE671D000, 0x190E3000, HobOnlyNoCacheSetting, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},\n')
+
+          # The rest of the DRAM the stock DT's memory node lists above 4 GiB. Linux maps all of it as
+          # System RAM on a 16 GB K70 (iomem: 880000000-8b86fffff, 8b8900000-8ba6fffff, 8c0000000-bffffffff).
+          # Without it DarwinBoot's high-bank window has 903 MiB usable, under its 1 GiB threshold, and the
+          # kernel stays in the low 2 GiB where firmware carveouts leave max_mem at 660 MiB. The 13 GiB bank
+          # stops at 0xBE8A00000, where Linux reports firmware reservations.
+          anchor = '  {"DRAM bank 1 low", 0x880000000, 0x38700000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+          assert anchor in s, 'DRAM bank 1 anchor missing'
+          s = s.replace(anchor, anchor +
+              '  {"DRAM bank 1 tail", 0x8B8900000, 0x01E00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n'
+              '  {"DRAM bank 2", 0x8C0000000, 0x328A00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},\n')
+          p.write_text(s)
+
+
+      - name: K70 high DRAM DXE add
+        # PEI's memory allocation HOBs for the DRAM above 4 GiB do not show up in the UEFI memory map DarwinBoot
+        # reads, so its high-bank window (>= 1 GiB usable above 4 GiB) falls back to the 832 MiB config window:
+        # max_mem stays 1232 MiB and the GPU's 16 MiB physically contiguous GMU icache allocation fails (NoMemory).
+        # Add the two banks to the GCD (and the UEFI memory map) here, after DxeCore is up.
+        run: |
+          f=uefi-vermeer/Platforms/Xiaomi/vermeerPkg/Drivers/VermeerBootMemoryDxe/VermeerBootMemoryDxe.c
+          python3 - "$f" <<'EOF'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1]); s = p.read_text()
+          anchor = 'STATIC\nVOID\nAddMemory (\n'
+          assert anchor in s, 'AddMemory anchor missing'
+          fn = ('STATIC\n'
+                'VOID\n'
+                'AddHighBanks (\n'
+                '  VOID\n'
+                '  )\n'
+                '{\n'
+                '  STATIC CONST struct { UINT64 Base; UINT64 Size; } Banks[] = {\n'
+                '    { 0x8B8900000ULL, 0x01E00000ULL },\n'
+                '    { 0x8C0000000ULL, 0x328A00000ULL },\n'
+                '  };\n'
+                '  UINTN Index;\n\n'
+                '  for (Index = 0; Index < ARRAY_SIZE (Banks); Index++) {\n'
+                '    EFI_STATUS  Status;\n\n'
+                '    Status = gDS->AddMemorySpace (\n'
+                '                    EfiGcdMemoryTypeSystemMemory,\n'
+                '                    Banks[Index].Base,\n'
+                '                    Banks[Index].Size,\n'
+                '                    EFI_MEMORY_UC | EFI_MEMORY_WC | EFI_MEMORY_WT | EFI_MEMORY_WB\n'
+                '                    );\n'
+                '    if (!EFI_ERROR (Status)) {\n'
+                '      Status = gDS->SetMemorySpaceAttributes (Banks[Index].Base, Banks[Index].Size, EFI_MEMORY_WB);\n'
+                '      if (EFI_ERROR (Status)) {\n'
+                '        gDS->RemoveMemorySpace (Banks[Index].Base, Banks[Index].Size);\n'
+                '      }\n'
+                '    }\n'
+                '    DEBUG ((DEBUG_ERROR, "VermeerMEM: high bank 0x%lx + 0x%lx %r\\n", Banks[Index].Base, Banks[Index].Size, Status));\n'
+                '  }\n'
+                '}\n\n')
+          s = s.replace(anchor, fn + anchor, 1)
+          call_anchor = '  AddMemory ((VOID *)(UINTN)Dtb);\n'
+          assert call_anchor in s, 'AddMemory call anchor missing'
+          s = s.replace(call_anchor, '  AddHighBanks ();\n' + call_anchor, 1)
+          p.write_text(s)
+          EOF
+
+      - name: K70 display, USB and GPU core patches
+        # K70-specific adaptations applied to the pinned core drivers (same pins as core main):
+        # legacy display primary fix, software display blank, command-mode CTL_FLUSH soft latch,
+        # AppleUSBDeviceNCM interface association for the iBridgeBringup NCM device, and the
+        # vermeer GMU window delta / GPU pool scrub fixes. preferred-ui-scale is not applied yet
+        # (its anchors changed in the newer GopFramebuffer).
+        run: |
+          python3 device/patches/display-primary.py device/package/LegacyDisplayProbe.cpp UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+          python3 device/patches/native-display-power-blank.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+          python3 device/patches/dpu-soft-latch.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+          python3 device/patches/usb-ncm-iad.py UniXNU/kits/XnuPrelink/fileset_emit.py
+          python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
+          python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp
+
+      - name: select Xcode
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found under /Applications" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
+          DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
+
+      - name: tools
+        run: |
+          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
+          LLVM_PREFIX=$(brew --prefix llvm)
+          LLD_PREFIX=$(brew --prefix lld)
+          BISON_PREFIX=$(brew --prefix bison)
+          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+          {
+            echo "$HOME/.cargo/bin"
+            echo "$BISON_PREFIX/bin"
+          } >> "$GITHUB_PATH"
+          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
+          echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+          echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+
+          RUST_CHANNEL="stable"
+          if [ -f "NativeMetal/rust-toolchain.toml" ]; then
+            PARSED=$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          tc = tomllib.loads(Path('NativeMetal/rust-toolchain.toml').read_text()).get('toolchain', {})
+          print(tc.get('channel', 'stable'))
+          PY
+            )
+            [ -n "$PARSED" ] && RUST_CHANNEL="$PARSED"
+          fi
+          rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
+          rustup default "$RUST_CHANNEL"
+
+          # Fail fast, naming the tool, before building.
+          ok=1
+          for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
+                   mformat mcopy ipsw unifdef zstd; do
+            command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+          done
+          for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            [ -x "$TOOLCHAIN_DIR/$t" ] || { echo "missing LLVM tool: $t"; ok=0; }
+          done
+          [ "$ok" = 1 ]
+
+      - name: platform seed
+        id: seed-key
+        env:
+          INPUT_SEED: ${{ inputs.unique_chip_id }}
+          SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
+        run: |
+          SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
+          if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
+            echo "unique_chip_id / UNIXNU_UNIQUE_CHIP_ID must be 8 hex digits, got '$SEED'" >&2
+            exit 1
+          fi
+          if [ -n "$INPUT_DATA_GIB" ] && ! [[ "$INPUT_DATA_GIB" =~ ^[1-9][0-9]*$ ]]; then
+            echo "data_size_gib must be a positive integer GiB, got '$INPUT_DATA_GIB'" >&2
+            exit 1
+          fi
+          if [ -z "$INPUT_SEED" ] && [ -z "$SECRET_SEED" ]; then
+            echo "::notice::Using public default platform seed 00000001 (aks-data-identity=2 generates a unique AKS identity per device on first boot)."
+          fi
+          python3 - "$SEED" <<'PY'
+          import hashlib, os, sys
+          seed = sys.argv[1].lower()
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('seed=' + seed + '\n')
+              out.write('key=data-seed-v3-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+          PY
+
+      - uses: actions/cache@v4
+        if: inputs.os == '27'
+        with:
+          path: UniXNU/.cache/apple-auth-deps
+          key: apple-auth-deps-v0.1.3-mbedtls-3.6.2-${{ hashFiles('UniXNU/scripts/apple-auth-compat/anisetted/apple-auth-store-v1-md.patch') }}-${{ inputs.os }}
+
+      - uses: actions/cache/restore@v4
+        id: data-cache
+        if: steps.refs.outputs.uses_seed == 'true'
+        with:
+          path: |
+            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+
+      - name: prepare preserved Data seed
+        if: steps.refs.outputs.uses_seed == 'true'
+        env:
+          INIT_DATA: ${{ inputs.init_data }}
+          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, urllib.request
+          inputs = json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text()).get('inputs', {})
+          path = pathlib.Path(os.environ['WORK_DIR']) / 'runtime/data.dbr'
+          url = (inputs.get('data_seed_url') or '').strip()
+          digest = (inputs.get('data_seed_sha256') or '').strip().lower()
+          if url:
+              print('::add-mask::' + url)
+              if not url.startswith('https://') or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                  raise SystemExit('A seed URL requires HTTPS and its SHA-256')
+              with urllib.request.urlopen(url, timeout=120) as source:
+                  data = source.read(64 * 1024 * 1024 + 1)
+              if len(data) > 64 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit('Seed size or SHA-256 mismatch')
+              if path.exists() and path.read_bytes() != data:
+                  raise SystemExit('Saved seed differs; preserve and inspect it instead of replacing this installation')
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(data)
+          if not path.is_file() and os.environ['INIT_DATA'] != 'true':
+              raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
+          PY
+
+      - name: package
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+          UNIXNU_DATA_GIB: ${{ inputs.data_size_gib }}
+          GITHUB_TOKEN: ${{ github.token }}
+          INIT_DATA: ${{ inputs.init_data }}
+          OS_PROFILE: ${{ inputs.os }}
+          PAGE_SIZE: ${{ steps.refs.outputs.effective_page }}
+          USES_SEED: ${{ steps.refs.outputs.uses_seed }}
+        run: |
+          if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
+            export UNIXNU_LAB_PASSWORD="password"
+            echo "::warning::UNIXNU_LAB_PASSWORD is not set; using public default password 'password' for user 'unixnu'. Change it after first login!"
+          fi
+          args=(
+            --os "$OS_PROFILE"
+            --page-size "$PAGE_SIZE"
+            --gpu-backend native
+            --unixnu ../UniXNU
+            --uefi ../uefi-vermeer
+          )
+          if [ "$USES_SEED" = true ] && [ "$INIT_DATA" = true ]; then
+            args+=(--init-data)
+          fi
+          if ! scripts/package.sh "${args[@]}"; then
+            tree=$(ls -d ../UniXNU/out/vermeer/*/*/tree 2>/dev/null | head -1 || true)
+            runtime=$(ls -d ../UniXNU/out/vermeer/*/*/runtime 2>/dev/null | head -1 || true)
+            dmg=$(ls ../UniXNU/out/ipsw/*/*.dmg 2>/dev/null | grep -E 'OS|141-' | head -1 || true)
+            seed_tool="$tree/scripts/make-macos-data-seed.py"
+            if [ -n "$tree" ] && [ -n "$runtime" ] && [ -n "$dmg" ] \
+               && [ -f "$seed_tool" ] && [ ! -f "$runtime/data.dbr" ]; then
+              gib=$(python3 -c "import tomllib;d=tomllib.load(open('board.toml','rb'));print(d['os_overrides']['macos-27.3-26C5035r']['payload']['runtime']['data_gib'])")
+              echo "creating the macOS Data seed ($gib GiB, root-owned)"
+              sudo python3 "$seed_tool" "$dmg" "$runtime/data.dbr" --gib "$gib" --skip-setup --user unixnu:unixnu --auto-login
+              scripts/package.sh "${args[@]}"
+            else
+              echo "first pass failed for a reason other than the missing macOS seed" >&2
+              exit 1
+            fi
+          fi
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
+        with:
+          path: |
+            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+
+      - name: installation seed backup
+        if: always() && steps.refs.outputs.uses_seed == 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: installation-seed-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          retention-days: 1
+          path: |
+            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
+
+      - name: images
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-macos-27
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            UniXNU/out/vermeer/*/*/boot/boot.img
+            UniXNU/out/vermeer/*/*/package.manifest.json
