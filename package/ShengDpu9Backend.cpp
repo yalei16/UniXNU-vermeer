@@ -169,6 +169,7 @@ struct KernelMmio {
     MmioRegion dsi[2];
 
     bool mapAll() {
+        if (mdp.va) return true;
         return mdss.mapPhys(sm8550_dpu9::kMdssPhysBase, sm8550_dpu9::kMdssRegionSize) &&
                mdp.mapPhys(sm8550_dpu9::kMdpPhysBase, sm8550_dpu9::kMdpRegionSize) &&
                dsi[0].mapPhys(sm8550_dpu9::kDsi0PhysBase, 0x1000u) &&
@@ -193,6 +194,94 @@ uint32_t kRdDsi(void *c, unsigned i, uint32_t off) { return i < 2u ? static_cast
 void     kWrDsi(void *c, unsigned i, uint32_t off, uint32_t v) { if (i < 2u) static_cast<KernelMmio *>(c)->dsi[i].wr32(off, v); }
 uint64_t kNowAbs(void *) { return mach_absolute_time(); }
 void     kBarrier(void *) { __asm__ volatile("dsb sy" ::: "memory"); }
+
+#ifndef SHENG_DPU9_HOST_TEST
+// K70's panel is command mode, so CTL_FLUSH never clears; the hardware INTF_1
+// VSYNC (MDSS GIC SPI 83) is the only real frame clock. GopFramebuffer 53f49cd5
+// already drives its vsync/latch path from these three weak hooks when present.
+extern "C" int armcpu_spi_attach(uint32_t intid, bool edge, void (*handler)(void *), void *context,
+                                 uint32_t *readback, uint64_t *router) __attribute__((weak_import));
+
+static volatile uint32_t gVblankWanted = 0u, gVblankReady = 0u, gVblankIrqs = 0u, gVblankFaulted = 0u;
+static volatile uint64_t gVblankLastAbs = 0ull;
+static void (*volatile gVblankCb)(void *) = nullptr;
+static void *volatile gVblankCtx = nullptr;
+constexpr uint32_t kMdssHwIntrStatus = 0x010u;
+constexpr uint32_t kMdssIntrMdp = 1u << 0;
+constexpr uint32_t kMdpIntrEn = 0x010u;
+constexpr uint32_t kMdpIntrStatus = 0x014u;
+constexpr uint32_t kMdpIntrClear = 0x018u;
+constexpr uint32_t kMdpIrqIntf1Vsync = 1u << 27;
+constexpr uint32_t kMdssGicIntId = 32u + 83u;
+
+static void dpu9VblankIrq(void *) {
+    if (!__atomic_load_n(&gVblankReady, __ATOMIC_ACQUIRE) || !gKernelMmio.mdss.va || !gKernelMmio.mdp.va) return;
+    if ((gKernelMmio.mdss.rd32(kMdssHwIntrStatus) & kMdssIntrMdp) == 0u) return;
+    const uint32_t st = gKernelMmio.mdp.rd32(kMdpIntrStatus);
+    if ((st & kMdpIrqIntf1Vsync) == 0u) return;
+    gKernelMmio.mdp.wr32(kMdpIntrClear, kMdpIrqIntf1Vsync);
+    __atomic_store_n(&gVblankLastAbs, mach_absolute_time(), __ATOMIC_RELEASE);
+    __atomic_fetch_add(&gVblankIrqs, 1u, __ATOMIC_RELAXED);
+    void (*cb)(void *) = __atomic_load_n(&gVblankCb, __ATOMIC_ACQUIRE);
+    void *ctx = __atomic_load_n(&gVblankCtx, __ATOMIC_ACQUIRE);
+    if (cb) cb(ctx);
+}
+
+static void dpu9VblankApply(bool enable) {
+    if (!__atomic_load_n(&gVblankReady, __ATOMIC_ACQUIRE) || !gKernelMmio.mdp.va) return;
+    const uint32_t cur = gKernelMmio.mdp.rd32(kMdpIntrEn);
+    if (enable) {
+        gKernelMmio.mdp.wr32(kMdpIntrClear, kMdpIrqIntf1Vsync);
+        gKernelMmio.mdp.wr32(kMdpIntrEn, cur | kMdpIrqIntf1Vsync);
+    } else {
+        gKernelMmio.mdp.wr32(kMdpIntrEn, cur & ~kMdpIrqIntf1Vsync);
+        gKernelMmio.mdp.wr32(kMdpIntrClear, kMdpIrqIntf1Vsync);
+    }
+}
+
+static bool dpu9VblankAttach(void) {
+    if (__atomic_load_n(&gVblankReady, __ATOMIC_ACQUIRE)) return true;
+    if (!gKernelMmio.mdp.va && !gKernelMmio.mapAll()) return false;
+    if (!&armcpu_spi_attach) return false;
+    gKernelMmio.mdp.wr32(kMdpIntrEn, gKernelMmio.mdp.rd32(kMdpIntrEn) & ~kMdpIrqIntf1Vsync);
+    gKernelMmio.mdp.wr32(kMdpIntrClear, kMdpIrqIntf1Vsync);
+    if (armcpu_spi_attach(kMdssGicIntId, false, dpu9VblankIrq, nullptr, nullptr, nullptr) != 0) {
+        __atomic_store_n(&gVblankFaulted, 1u, __ATOMIC_RELEASE);
+        return false;
+    }
+    __atomic_store_n(&gVblankReady, 1u, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&gVblankWanted, __ATOMIC_ACQUIRE)) dpu9VblankApply(true);
+    return true;
+}
+#endif
+
+extern "C" int sheng_dpu_vblank_register(void (*cb)(void *), void *ctx) {
+#ifndef SHENG_DPU9_HOST_TEST
+    __atomic_store_n(&gVblankCtx, ctx, __ATOMIC_RELEASE);
+    __atomic_store_n(&gVblankCb, cb, __ATOMIC_RELEASE);
+    return dpu9VblankAttach() ? 0 : -1;
+#else
+    (void)cb; (void)ctx; return -1;
+#endif
+}
+
+extern "C" void sheng_dpu_vblank_arm(bool enable) {
+#ifndef SHENG_DPU9_HOST_TEST
+    const uint32_t want = enable ? 1u : 0u;
+    const uint32_t prev = __atomic_exchange_n(&gVblankWanted, want, __ATOMIC_ACQ_REL);
+    if (prev != want && __atomic_load_n(&gVblankReady, __ATOMIC_ACQUIRE)) dpu9VblankApply(enable);
+#else
+    (void)enable;
+#endif
+}
+
+extern "C" uint64_t sheng_dpu_vblank_last_abs(void) {
+#ifndef SHENG_DPU9_HOST_TEST
+    return __atomic_load_n(&gVblankLastAbs, __ATOMIC_ACQUIRE);
+#else
+    return 0ull;
+#endif
+}
 
 uint32_t kFdtHbb(void *) {
     static const char *const kPaths[] = {
@@ -597,6 +686,7 @@ static bool dpu9Start(void *ctx, uint32_t width, uint32_t height, uint32_t hz) {
         if (!gKernelMmio.mapAll()) return false;
         st->io = {&gKernelMmio, kRdMdss, kWrMdss, kRdMdp, kWrMdp, kRdDsi, kWrDsi, kNowAbs, kFdtHbb, kBarrier};
     }
+    (void)dpu9VblankAttach();
 #else
     if (!st->io.rdMdp) return false;
 #endif
@@ -680,6 +770,7 @@ static void dpu9Stop(void *ctx) {
     st->stagedKeyCount = 0u;
 #ifndef SHENG_DPU9_HOST_TEST
     if (st->io.cookie == &gKernelMmio) {
+        dpu9VblankApply(false);
         gKernelMmio.unmapAll();
         st->io = {};
     }
