@@ -349,13 +349,3 @@ extern "C" unsigned sheng_thermal_level_row(char *row, unsigned size) {
     return thermal_level_row(row, size, native_thermal_level_state, &gLevel, &gUse);
 }
 
-// Vermeer core-pin compatibility: pinned UniXNU 47657585 lacks these newer sheng hooks.
-// Bright-screen save, idle L3 and thermal policy stay active; optional panel-off parking and GPU-render hints stay neutral.
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-extern "C" {
-volatile uint32_t sheng_power_mode = 0;
-void sheng_wifi_awdl_panel_power(int) {}
-void armcpu_psci_set_parked_mask(uint32_t) {}
-int armcpu_spi_park_to_boot(int) { return -1; }
-}
-#endif
