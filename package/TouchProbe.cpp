@@ -1537,7 +1537,6 @@ void gtServe(Session &s) {
             printf("gt9916: %u contact(s), first id=%d x=%d y=%d (raw %u,%u of %ux%u)\n",
                    n, ids[0], xs[0], ys[0], gtLe16(buf + 8 + 2), gtLe16(buf + 8 + 4), maxX, maxY);
         }
-        gSpiWait.sleepsLeft = 0;
         IOSleep(4);
     }
 }
