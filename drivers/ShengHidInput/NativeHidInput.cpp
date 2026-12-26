@@ -771,7 +771,7 @@ public:
         // report's fingers as one digitizer collection with a child per finger. Without it a touch screen gets one event per finger,
         // and backboardd takes each as the whole touch set, so no two fingers are ever down together for UIKit (no pinch, no
         // multi-finger or system gestures).
-        if(touchOnly) {
+        if(touchOnly && !mouseMode) {
             setProperty("PrimaryUsagePage",(unsigned long long)0x0d,32);
             setProperty("PrimaryUsage",(unsigned long long)0x04,32);
         }
