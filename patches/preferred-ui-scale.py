@@ -19,10 +19,10 @@ ATTRIBUTES_ANCHOR = '        OSObject *timing=native_legacy_ioav_timing(timingDa
 ATTRIBUTES_REPLACEMENT = '''        unsigned uiScale=1;PE_parse_boot_argn("offline-legacy-unit-scale",&uiScale,sizeof(uiScale));
         if(uiScale<1 || uiScale>4)uiScale=1;
         // Publish the timing at 1/timingDiv of the scanout (blanking included, pixel clock recomputed): with
-        // unit-scale=2 and timing-div=2 a 1440x3200 panel offers 360x800 points at 2x (720x1600 backing), which
-        // GopFramebuffer's scaled blit presents to the native scanout. NativeFormatHorizontal/VerticalPixels
-        // must shrink with it: WindowServer derives the mode list from those attributes (the timing element
-        // alone left the 1440x3200 modes unchanged); preferredUIScale=2 then selects the HiDPI variant.
+        // timing-div=4 and unit-scale=4 a 1440x3200 panel offers 360x800 points with 4x backing (1440x3200,
+        // native scanout, no scaling). With timing-div=2 and unit-scale=2 it offers 720x1600 points at 2x.
+        // NativeFormatHorizontal/VerticalPixels must shrink with it: WindowServer derives the mode list from
+        // those attributes; preferredUIScale then selects the HiDPI backing scale.
         unsigned timingDiv=1;PE_parse_boot_argn("offline-legacy-timing-div",&timingDiv,sizeof(timingDiv));
         if(timingDiv<1 || timingDiv>4)timingDiv=1;
         if(timingDiv>1) {
@@ -105,6 +105,12 @@ EDID_REPLACEMENT = '''        unsigned edidDiv=1;PE_parse_boot_argn("offline-leg
         d[8]=(uint8_t)ehFront;d[9]=(uint8_t)ehSync;d[10]=(uint8_t)((evFront&0xf)<<4|(evSync&0xf));d[11]=0;
 '''
 
+
+# Advertise display rotation capability so WindowServer can offer landscape (800x360) modes.
+ROTATION_ANCHOR = '                if(valid)native_legacy_hotplug_notify(this,1);'
+ROTATION_REPLACEMENT = '''                if(valid)setProperty("IOMFBSupportsRotation",kOSBooleanTrue);
+                if(valid)native_legacy_hotplug_notify(this,1);'''
+
 def patch(path):
     s = path.read_text(encoding='utf-8')
     if 'preferredUIScale' in s:
@@ -127,6 +133,9 @@ def patch(path):
     if s.count(EDID_ANCHOR) != 1:
         raise SystemExit(f'{path}: EDID DTD anchor count {s.count(EDID_ANCHOR)}')
     s = s.replace(EDID_ANCHOR, EDID_REPLACEMENT, 1)
+    if s.count(ROTATION_ANCHOR) != 1:
+        raise SystemExit(f'{path}: rotation anchor count {s.count(ROTATION_ANCHOR)}')
+    s = s.replace(ROTATION_ANCHOR, ROTATION_REPLACEMENT, 1)
     path.write_text(s, encoding='utf-8')
     print(f'{path}: preferredUIScale timing patch applied')
 

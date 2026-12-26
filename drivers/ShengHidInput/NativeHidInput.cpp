@@ -613,30 +613,39 @@ class NativeHidInput : public IOHIDDevice {
         native_hid_input_observed(4,result);
         return kIOReturnSuccess;
     }
+    static bool isEventDriverEntry(IORegistryEntry *entry) {
+        if(entry->metaCast("IOHIDEventDriver") || entry->metaCast("AppleUserHIDEventService"))return true;
+        // macOS 27's DriverKit AppleUserHIDEventDriver handles mouse/touchscreen HID devices.
+        const char *name=entry->getName();
+        return name && (!strcmp(name,"AppleUserHIDEventDriver") || !strcmp(name,"AppleUserHIDEventService"));
+    }
     bool hasEventDriverCached() {
         if(!eventDriverFound) {
             IORegistryEntry *driver=eventDriver(this,4);
             eventDriverFound=driver!=nullptr;
+            IORegistryEntry *kernelDriver=driver;
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            if(driver && !scrollDriver) {
-                scrollDriver=driver;
+            if(kernelDriver && !kernelDriver->metaCast("IOHIDEventDriver"))kernelDriver=nullptr;
+            if(kernelDriver && !scrollDriver) {
+                scrollDriver=kernelDriver;
                 scrollDriver->retain();
-                scrollSlot=resolveScrollSlot(driver);
+                scrollSlot=resolveScrollSlot(kernelDriver);
                 scrollReady=scrollSlot!=0;
                 setProperty("NativeHidScrollSlot",(unsigned long long)scrollSlot,32);
                 setProperty("NativeHidScrollReady",scrollReady?1ULL:0ULL,32);
                 setProperty("NativeHidScrollDispatches",0ULL,32);
                 setProperty("NativeHidScrollFallbacks",0ULL,32);
                 IOLog("NativeHidInput: scroll driver %s slot=%u ready=%d\n",
-                      driver->getMetaClass()?driver->getMetaClass()->getClassName():"?",scrollSlot,scrollReady?1:0);
+                      kernelDriver->getMetaClass()?kernelDriver->getMetaClass()->getClassName():"?",scrollSlot,scrollReady?1:0);
             }
 #endif
-            if(driver && (touchEnabled || touchOnly) && !mouseMode)edge::install(driver);
+            // Only the kernel IOHIDEventDriver's vtable has the edge-gesture dispatch ABI.
+            if(kernelDriver && (touchEnabled || touchOnly) && !mouseMode)edge::install(kernelDriver);
         }
         return eventDriverFound;
     }
     static bool hasEventDriver(IORegistryEntry *parent,unsigned depth) {return eventDriver(parent,depth)!=nullptr;}
-    // The IOHIDEventDriver below this device, if one has attached.
+    // The IOHIDEventDriver (or macOS 27 AppleUserHIDEventDriver) below this device, if one has attached.
     static IORegistryEntry *eventDriver(IORegistryEntry *parent,unsigned depth) {
         if(!depth)return nullptr;
         OSIterator *it=parent->getChildIterator(gIOServicePlane);if(!it)return nullptr;
@@ -644,7 +653,7 @@ class NativeHidInput : public IOHIDDevice {
         while(OSObject *child=it->getNextObject()) {
             IORegistryEntry *entry=OSDynamicCast(IORegistryEntry,child);
             if(!entry)continue;
-            found=entry->metaCast("IOHIDEventDriver")?entry:eventDriver(entry,depth-1);
+            found=isEventDriverEntry(entry)?entry:eventDriver(entry,depth-1);
             if(found)break;
         }
         it->release();return found;
