@@ -8,6 +8,8 @@ re-serialize the timing array through the IOKit XML codec to add it to each timi
 elements serialize as dictionaries. The native scanout surface stays 1440x3200; only the point size
 QuartzCore derives from it changes.
 
+Anchors target the newer GopFramebuffer (c24022f) publishDisplayAttributes/publishDisplayContainer.
+
     python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
 """
 import sys
@@ -37,19 +39,20 @@ NATIVE_FORMAT_NEW = '!putNumber(attributes,"NativeFormatHorizontalPixels",width/
 ATTRIBUTE_KEY_OLD = '!putNumber(attributes,"ContinuousFrequencySupport",3) ||'
 ATTRIBUTE_KEY_NEW = '!putNumber(attributes,"ContinuousFrequencySupport",3) || !putNumber(attributes,"preferredUIScale",uiScale) ||'
 
-INCLUDE_ANCHOR = '#include <libkern/c++/OSNumber.h>'
+INCLUDE_ANCHOR = '#include <libkern/c++/OSString.h>'
 INCLUDES = [
     '#include <libkern/c++/OSArray.h>',
     '#include <libkern/c++/OSSerialize.h>',
-    '#include <libkern/c++/OSString.h>',
     '#include <libkern/c++/OSUnserialize.h>',
 ]
 
-PROPERTY_OLD = '            done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&\n                 setProperty("TimingElements",timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);'
+PROPERTY_OLD = '''            done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
+                 setProperty("TimingElements",timings) && setProperty("PreferredTimingElements",timings) &&
+                 setDigitalOutMode(kDisplayColorID,kDisplayTimingID)==kIOReturnSuccess &&
+                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);'''
 
-# The timing dictionary patch below only applies when IOAVVideoTimingElement serializes as an OSDictionary;
-# also set preferredUIScale on DisplayAttributes (the IOMFB display attributes dictionary) so QuartzCore's
-# IOMFBDisplay reads the requested point scale either way.
+# Set preferredUIScale on DisplayAttributes (the IOMFB display attributes dictionary) and, when the timing
+# elements serialize as dictionaries, on each timing dictionary through the IOKit XML codec.
 PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
             if(uiScale>1 && timings) {
                 OSSerialize *xml=OSSerialize::withCapacity(16384);
@@ -76,7 +79,9 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
             IOLog("NativeLegacyDisplay: preferredUIScale=%u published=%d\\n",uiScale,publishedTimings?1:0);
             done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
                  setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) &&
-                 setProperty("PreferredTimingElements",publishedTimings?publishedTimings:(OSObject *)timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
+                 setProperty("PreferredTimingElements",publishedTimings?publishedTimings:(OSObject *)timings) &&
+                 setDigitalOutMode(kDisplayColorID,kDisplayTimingID)==kIOReturnSuccess &&
+                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
             OSSafeReleaseNULL(publishedTimings);'''
 
 # The attached IODisplay's EDID is what CoreDisplay reads for the mode list: its base detailed timing

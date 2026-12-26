@@ -245,13 +245,13 @@ jobs:
       - name: K70 display, USB and GPU core patches
         # K70-specific adaptations applied to the pinned core drivers (same pins as core main):
         # legacy display primary fix, software display blank, command-mode CTL_FLUSH soft latch,
-        # AppleUSBDeviceNCM interface association for the iBridgeBringup NCM device, and the
-        # vermeer GMU window delta / GPU pool scrub fixes. preferred-ui-scale is not applied yet
-        # (its anchors changed in the newer GopFramebuffer).
+        # AppleUSBDeviceNCM interface association for the iBridgeBringup NCM device, the
+        # vermeer GMU window delta / GPU pool scrub fixes, and preferredUIScale for the 720x1600@2x UI.
         run: |
           python3 device/patches/display-primary.py device/package/LegacyDisplayProbe.cpp UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
           python3 device/patches/native-display-power-blank.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
           python3 device/patches/dpu-soft-latch.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+          python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
           python3 device/patches/usb-ncm-iad.py UniXNU/kits/XnuPrelink/fileset_emit.py
           python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
           python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp

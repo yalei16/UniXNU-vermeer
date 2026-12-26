@@ -2561,6 +2561,11 @@ extern volatile uint32_t native_hid_input_events[8] __attribute__((weak_import))
 extern volatile int32_t native_keyboard_hid_stats[6] __attribute__((weak_import));
 extern volatile uint32_t native_adreno_method_stats[22][4] __attribute__((weak_import));
 uint32_t native_adreno_submit_count(void) __attribute__((weak_import));
+// K70 (vermeer) GMU busy counter reads near zero; fence-wait time and new submits/ring work count as GPU demand.
+extern "C" volatile uint64_t native_adreno_wait_outer[5] __attribute__((weak_import));
+static uint64_t gpuWaitUs() {
+    return &native_adreno_wait_outer[0] ? __atomic_load_n(&native_adreno_wait_outer[1], __ATOMIC_RELAXED) : 0;
+}
 bool sheng_sched_has_active_gpu_render(void) __attribute__((weak_import));
 extern volatile uint32_t native_thermal_info[9] __attribute__((weak_import));
 extern volatile int32_t native_thermal_now[8] __attribute__((weak_import));
@@ -2743,6 +2748,7 @@ void gpuDcvsThread(void *, wait_result_t) {
         return native_adreno_method_stats[5][0] + native_adreno_method_stats[19][0] + native_adreno_method_stats[21][0];
     };
     uint32_t lastSubmits = gpuSubmits();
+    uint64_t lastWait = gpuWaitUs();
     bool idle = false, eligible = false, wasSleeping = false;
     static const char kArgDcvsMmioRptr[] GP_RO_CONST = "gpu-dcvs-mmio-rptr";
     const bool dcvsMmioRptr = bootArg(kArgDcvsMmioRptr, 0) != 0;
@@ -2770,6 +2776,7 @@ void gpuDcvsThread(void *, wait_result_t) {
             idleSince = lastT;
             floorIdleSince = lastT;
             lastSubmits = gpuSubmits();
+            lastWait = gpuWaitUs();
         }
         (void)waitForGpuDemand(eligible, sleepMs, lastT);
         (void)__atomic_exchange_n(&gDcvsPendingDisplayWait, uint64_t(0), __ATOMIC_ACQ_REL);
@@ -2791,7 +2798,6 @@ void gpuDcvsThread(void *, wait_result_t) {
         if (busyNs > ns) busyNs = ns;
         lastBusy = busy; lastT = t;
         if (!ns) continue;
-        winBusy += busyNs; winNs += ns; atLevel[cur] += ns;
         const uint32_t nowSubmits = gpuSubmits();
         const bool submitsChanged = nowSubmits != lastSubmits;
         lastSubmits = nowSubmits;
@@ -2799,6 +2805,13 @@ void gpuDcvsThread(void *, wait_result_t) {
         const bool ringPending = (dcvsMmioRptr && !ifpcFlag(kIfpcFlagWanted))
             ? (gxOn() && gmuAhbClean() && gpuRd(A740_CP_RB_RPTR) != gpuRd(A740_CP_RB_WPTR))
             : ringPendingNoMmio();
+        // K70: count fence-wait time, new submits and pending ring work as busy when the GMU busy counter is near zero.
+        const uint64_t waitNow = gpuWaitUs();
+        const uint64_t waitNs = (waitNow - lastWait) * 1000;
+        lastWait = waitNow;
+        if (busyNs < waitNs) busyNs = waitNs > ns ? ns : waitNs;
+        if (busyNs * 100 < ns && (submitsChanged || ringPending)) busyNs = ns;
+        winBusy += busyNs; winNs += ns; atLevel[cur] += ns;
         const bool active = busyNs * 100 >= ns || ringPending || submitsChanged;
         const bool busyActive = busyNs * 100 >= ns * 3 || ringPending || submitsChanged;
         ++seen;
