@@ -18,9 +18,13 @@ on:
         options: ["16k", "4k"]
         default: "16k"
       unixnu_ref:
-        description: "UniXNU core ref (empty: match this branch if it exists on UniXNU/UniXNU, else main)"
+        description: "UniXNU core ref (pinned to the verified sheng-rebuild core; override to test another)"
         type: string
-        default: ""
+        default: "ef97191f9624513d043f72de91f778d8e3f4f3d3"
+      nativemetal_ref:
+        description: "NativeMetal ref (pinned to the verified revision; override to test another)"
+        type: string
+        default: "13fdbead63070f54d7f0a95dfbbac80874fc1c81"
       init_data:
         description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
         type: boolean
@@ -60,6 +64,7 @@ jobs:
         id: refs
         env:
           INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
+          INPUT_NATIVEMETAL_REF: ${{ inputs.nativemetal_ref }}
           BRANCH_NAME: ${{ github.ref_name }}
           OS_INPUT: ${{ inputs.os }}
           PAGE_INPUT: ${{ inputs.page_size }}
@@ -78,7 +83,7 @@ jobs:
             fi
           }
           UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
-          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
+          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "$INPUT_NATIVEMETAL_REF")
           EFFECTIVE_PAGE="$PAGE_INPUT"
           case "$OS_INPUT" in
             macos)
