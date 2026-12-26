@@ -400,7 +400,7 @@ jobs:
           python3 - <<'PY'
           import gzip, hashlib, json, os, pathlib
           work = pathlib.Path(os.environ['WORK_DIR'])
-          seed = pathlib.Path('seed/vermeer-data-seed.img.gz')
+          seed = pathlib.Path('device/seed/vermeer-data-seed.img.gz')
           if not seed.is_file():
               raise SystemExit(0)
           event = json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())

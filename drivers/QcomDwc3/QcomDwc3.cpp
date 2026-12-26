@@ -1239,12 +1239,12 @@ void cableChanged() {
         return;
     }
     int role = gVbusOn > 0 ? kRoleDevice : kRoleNone;
-    if (gUcsi.status_valid && gUcsi.state != kUcsiFailed) {
-        role = kRoleNone;
-        if (gUcsi.connected && gUcsi.usb) {
-            if (gUcsi.partner == kUcsiPartnerDfp) role = kRoleDevice;
-            else if (gUcsi.partner == kUcsiPartnerUfp || gUcsi.partner == kUcsiPartnerCableUfp) role = kRoleHost;
-        }
+    // Only an attached UCSI partner is authoritative; a valid but empty/not-yet-attached
+    // report at boot raced the role thread into staying kRoleNone, leaving the powered
+    // controller without its device-role setup (no handleUSBReset/handleUSBConnectionDone).
+    if (gUcsi.status_valid && gUcsi.state != kUcsiFailed && gUcsi.connected && gUcsi.usb) {
+        if (gUcsi.partner == kUcsiPartnerDfp) role = kRoleDevice;
+        else if (gUcsi.partner == kUcsiPartnerUfp || gUcsi.partner == kUcsiPartnerCableUfp) role = kRoleHost;
     }
     wantRole(gForceHost ? kRoleHost : role);
 }
@@ -1829,9 +1829,9 @@ extern "C" void qcom_dwc3_publish(void) {
         thread_deallocate(thread);
         if (forced && kernel_thread_start(forceHostThread, reinterpret_cast<void *>((uintptr_t)forced), &thread) == KERN_SUCCESS) thread_deallocate(thread);
         __atomic_thread_fence(__ATOMIC_RELEASE);
-        // The cable as the charger firmware reports it; it may have answered before the controller existed. With neither yet, the device
-        // role: a host needs no action from this end to be seen.
-        if (gVbusOn < 0 && !gUcsi.status_valid) gVbusOn = 1;
+        // The cable as the charger firmware reports it; it may have answered before the controller existed. Until then (even when
+        // UCSI answered without an attached partner) use the device role a host needs no action from this end to see.
+        if (gVbusOn < 0) gVbusOn = 1;
         cableChanged();
         stage(12);
     } while (false);
