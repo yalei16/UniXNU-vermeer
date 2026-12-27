@@ -162,9 +162,11 @@ unsigned currentLevel(bool sampleProbe) {
         extIn.batt_mc = thermal_level_batt_mc_from_stats(
             native_battery_stats[0], native_battery_stats[5], native_battery_stats[4]);
     }
-    if (&native_charger_stats[0]) {
-        extIn.charger_level = thermal_level_charger_from_stats(native_charger_stats[10]);
-    }
+    // native_charger_stats[10] is the battery firmware's writable charge thermal level (BATT_CHG_CTRL_LIM
+    // target, sitting at its maximum 15 on a cool K70), not a temperature. Feeding it to macOS thermal pressure
+    // pinned level 3 (trapping) and capped the CPU at 55% with a 35 C battery, so charging heat is taken from
+    // the battery temperature and SoC TSENS groups above.
+    (void)native_charger_stats;
     const unsigned level = thermal_level_step_multi(&gLevel, &gExt, groups, sampled, samples, &extIn);
     __atomic_store_n(&sheng_thermal_pressure_level, level, __ATOMIC_RELEASE);
     return level;

@@ -19,8 +19,6 @@
 #include <pexpert/pexpert.h>
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 #include <IOKit/IODeviceTreeSupport.h>
-#include <IOKit/IOLib.h>
-#include <kern/clock.h>
 #include <IOKit/IONotifier.h>
 #include <libkern/c++/OSData.h>
 #endif
@@ -77,22 +75,6 @@ static const unsigned char touchDescriptor[]={
     0x09,0x54,0x75,0x08,0x95,0x01,0x15,0x00,0x26,0xff,0x00,0x81,0x02,0xc0
 };
 #define TOUCH_FINGERS 10
-// Optional touch-as-mouse mode: boot argument touch-mouse=1 is an absolute pointer with the left button held while touched;
-// touch-mouse=2 is a touchscreen pointer: tap clicks on lift, a quick drag sends Wheel scroll events (touch-scroll-step is the
-// normalised units per wheel tick, default 512) so scroll views respond, and holding still for 350 ms then dragging keeps the
-// left button for sliders, text selection and window moves.
-// The Wheel element declares logical -120..120 against physical -6..6 so its HIDScrollResolution is 20<<16 (the
-// translator treats scrolls as continuous/precise below 50<<16); its report value is still one byte per frame.
-// The K70 touchscreen drag path on macOS 27 runs every frame through BKHIDDirectTouchEventProcessor and the Swift Gestures
-// recognizers; presenting one finger as a standard mouse gives the pointer the normal cursor/click path (button bit 0, X/Y 0..32767).
-static const unsigned char mouseDescriptor[]={
-    0x05,0x01,0x09,0x02,0xa1,0x01,0x09,0x01,0xa1,0x00,
-    0x05,0x09,0x19,0x01,0x29,0x03,0x15,0x00,0x25,0x01,0x95,0x03,0x75,0x01,0x81,0x02,
-    0x95,0x01,0x75,0x05,0x81,0x03,
-    0x05,0x01,0x09,0x30,0x09,0x31,0x15,0x00,0x26,0xff,0x7f,0x75,0x10,0x95,0x02,0x81,0x02,
-    0x09,0x38,0x15,0x88,0x25,0x78,0x35,0xfa,0x45,0x06,0x75,0x08,0x95,0x01,0x81,0x06,
-    0xc0,0xc0
-};
 // Edge contacts (int-163). A contact that starts within ~3 mm of a panel edge carries kIOHIDDigitizerEventFromEdgeTip (0x800) in its
 // finger events' event mask for its whole life, as Apple's multitouch stack reports it (MultitouchHID). UIKit derives UITouch's edge
 // type from that bit alone (_UIEventHIDTouchEdgeTypeForHIDEvent: 0x800/0x1000/0x2000/0x40000 -> 1..4), and every screen-edge
@@ -283,78 +265,6 @@ class NativeHidInput : public IOHIDDevice {
     // The digitizer is a separate service from the keyboard: backboardd matches digitizers by primary usage page/usage
     // (Digitizer/Touch Screen) and the Built-In flag, which a combined keyboard-first descriptor would not provide.
     bool touchOnly=false;
-    int mouseMode=0;       // 0 off, 1 held-button pointer, 2 tap/scroll/hold-drag pointer
-    bool lastMouseDown=false;
-    unsigned lastMouseX=0,lastMouseY=0;
-    bool touchActive=false,tapMoved=false,longPressed=false;
-    unsigned mouseStartX=0,mouseStartY=0,lastScrollY=0;
-    int wheelAccum=0;
-    unsigned scrollStep=512;
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-    // The attached AppleUserHIDEventService/IOHIDEventDriver is the IOHIDEventService that already delivers this
-    // device's HID reports. Its IOHIDEventService::dispatchScrollWheelEventWithFixed (IOHIDFamily-2238.120.5 slot 212
-    // in the 168-slot iOS vtable; macOS 26C5035r IOService has 272 slots, +104, so slot 316) sends phased, unaccelerated
-    // fixed deltas, which WindowServer turns into pixel-precise scrolling. The slot is authenticated before use and
-    // the old wheel ticks stay as the fallback. C++ symbols of that class: discriminator 0xe23b.
-    // Scroll option bits (IOHIDEventService.h): ScrollNoAcceleration=1, PhaseBegan=1<<4, PhaseChanged=1<<5, PhaseEnded=1<<6.
-    IORegistryEntry *scrollDriver=nullptr;
-    bool scrollReady=false;
-    unsigned scrollSlot=0;
-    bool scrollBegan=false;
-    int scrollLastX=0,scrollLastY=0;
-    unsigned scrollWidth=360,scrollHeight=800;
-    unsigned scrollDispatches=0,scrollFallbacks=0;
-    static constexpr unsigned kExpectedScrollSlot=316;
-    static constexpr uint16_t kScrollDiversity=0xe23b;
-    static bool scrollSlotMatches(void **table,unsigned slot) {
-#if __has_feature(ptrauth_calls)
-        void *entry=table[slot];
-        if(!entry)return false;
-        void *function=ptrauth_strip(entry,ptrauth_key_function_pointer);
-        return ptrauth_sign_unauthenticated(function,ptrauth_key_function_pointer,
-            ptrauth_blend_discriminator(&table[slot],kScrollDiversity))==entry;
-#else
-        return table[slot]!=nullptr;
-#endif
-    }
-    static unsigned resolveScrollSlot(IORegistryEntry *driver) {
-#if __has_feature(ptrauth_calls)
-        void **table=edge::vtableOf(driver);
-        if(!table)return 0;
-        if(scrollSlotMatches(table,kExpectedScrollSlot))return kExpectedScrollSlot;
-        // A different IOHIDFamily build can insert methods and move the slot; the slot address is part of the
-        // PAC signature, so scanning the event-service slots for this method's name discriminator finds it safely.
-        for(unsigned slot=272;slot<400;++slot)
-            if(slot!=kExpectedScrollSlot && scrollSlotMatches(table,slot))return slot;
-        return 0;
-#else
-        return driver && (*reinterpret_cast<void ***>(driver))[kExpectedScrollSlot]?kExpectedScrollSlot:0;
-#endif
-    }
-    void noteScroll(bool dispatched) {
-        unsigned &count=dispatched?scrollDispatches:scrollFallbacks;
-        ++count;
-        if((dispatched && count==1) || (count&31u)==0) {
-            setProperty("NativeHidScrollDispatches",(unsigned long long)scrollDispatches,32);
-            setProperty("NativeHidScrollFallbacks",(unsigned long long)scrollFallbacks,32);
-        }
-    }
-    static int fixedPixels(int pixels) {
-        int64_t value=(int64_t)pixels*65536/10;
-        if(value>0x7fffffffLL)value=0x7fffffffLL;
-        if(value<-0x7fffffffLL)value=-0x7fffffffLL;
-        return (int)value;
-    }
-    void scrollPixels(int dx,int dy,unsigned phase) {
-        if(!scrollReady || !scrollDriver)return;
-        uint64_t now=0;
-        clock_get_uptime(&now);
-        noteScroll(true);
-        edge::call<void,uint64_t,int32_t,int32_t,int32_t,uint32_t>(scrollDriver,scrollSlot,kScrollDiversity,
-            now,fixedPixels(dy),fixedPixels(dx),0,phase|1u);
-    }
-#endif
-    IOTimerEventSource *holdTimer=nullptr;
     IONotifier *touchMatching=nullptr;
     static bool touchPublished(void *target, void *, IOService *driver, IONotifier *) {
         NativeHidInput *self=static_cast<NativeHidInput *>(target);
@@ -405,7 +315,6 @@ class NativeHidInput : public IOHIDDevice {
     void touchSend() {
         NativeHidInput *self=this;
         if(!self->hasEventDriverCached())return;
-        if(self->mouseMode) {self->mouseSend();return;}
         uint32_t before=native_touch_seq;
         if((before&1) || before==self->lastSeq)return;
         __asm__ volatile("dmb ish":::"memory");
@@ -473,130 +382,6 @@ class NativeHidInput : public IOHIDDevice {
         native_hid_input_observed(6,result);
         native_touch_hid_reports=native_touch_hid_reports+1;
     }
-    // Absolute pointer report: button bit 0, X/Y little-endian 0..32767, wheel -127..127.
-    void sendMouseReport(unsigned button,unsigned px,unsigned py,int wheel) {
-        if(button==(lastMouseDown?1u:0u) && px==lastMouseX && py==lastMouseY && wheel==0)return;
-        lastMouseDown=button!=0;lastMouseX=px;lastMouseY=py;
-        if(wheel>127)wheel=127;if(wheel<-127)wheel=-127;
-        unsigned char report[6]={(unsigned char)(button?1:0),(unsigned char)px,(unsigned char)(px>>8),(unsigned char)py,(unsigned char)(py>>8),(unsigned char)(signed char)wheel};
-        IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
-        IOReturn result=buffer?submitReport(buffer):kIOReturnNoMemory;
-        OSSafeReleaseNULL(buffer);
-        native_hid_input_observed(6,result);
-        native_touch_hid_reports=native_touch_hid_reports+1;
-    }
-    void mouseHoldFired() {
-        if(!touchActive || tapMoved || longPressed)return;
-        longPressed=true;
-        sendMouseReport(1,lastMouseX,lastMouseY,0);
-    }
-    static void mouseHoldTimeout(OSObject *owner,IOTimerEventSource *) {
-        NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(self)self->mouseHoldFired();
-    }
-    // One finger as an absolute mouse report; mode 2 adds tap/scroll/hold-drag semantics and deduplicates identical reports.
-    void mouseSend() {
-        NativeHidInput *self=this;
-        if(!self->hasEventDriverCached())return;
-        uint32_t before=native_touch_seq;
-        if((before&1) || before==self->lastSeq)return;
-        __asm__ volatile("dmb ish":::"memory");
-        unsigned count=native_touch_count;if(count>TOUCH_FINGERS)count=TOUCH_FINGERS;
-        const bool down=count>0;
-        int x=0,y=0;
-        if(down){x=native_touch_xs[0];y=native_touch_ys[0];}
-        __asm__ volatile("dmb ish":::"memory");
-        if(native_touch_seq!=before)return;
-        self->lastSeq=before;
-        if(self->mouseMode==2) {
-            if(!down) {
-                if(!self->touchActive)return;
-                self->touchActive=false;
-                if(self->holdTimer)self->holdTimer->cancelTimeout();
-                if(self->longPressed) {
-                    self->longPressed=false;
-                    self->sendMouseReport(0,self->lastMouseX,self->lastMouseY,0);
-                } else if(self->tapMoved) {
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-                    if(self->scrollBegan && self->scrollReady)
-                        self->scrollPixels(0,0,(1u<<6));
-                    self->scrollBegan=false;
-#endif
-                } else {
-                    self->sendMouseReport(1,self->lastMouseX,self->lastMouseY,0);
-                    self->sendMouseReport(0,self->lastMouseX,self->lastMouseY,0);
-                }
-                return;
-            }
-            const unsigned px=transformCoordinate(x,30480),py=transformCoordinate(y,20320);
-            if(!self->touchActive) {
-                self->touchActive=true;self->tapMoved=false;self->longPressed=false;self->wheelAccum=0;
-                self->mouseStartX=px;self->mouseStartY=py;self->lastScrollY=py;
-                self->lastMouseX=px;self->lastMouseY=py;
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-                self->scrollBegan=false;
-                self->scrollLastX=((int)px*(int)self->scrollWidth)/32767;
-                self->scrollLastY=((int)py*(int)self->scrollHeight)/32767;
-#endif
-                self->sendMouseReport(0,px,py,0);
-                if(self->holdTimer)self->holdTimer->setTimeoutMS(350);
-                return;
-            }
-            if(self->longPressed) {
-                self->sendMouseReport(1,px,py,0);
-                return;
-            }
-            if(!self->tapMoved) {
-                const int dx=((int)px-(int)self->mouseStartX)*720/32767;
-                const int dy=((int)py-(int)self->mouseStartY)*1600/32767;
-                if(dx*dx+dy*dy>144) {   // 12 logical pixels of slop before a touch becomes a scroll
-                    self->tapMoved=true;self->wheelAccum=0;self->lastScrollY=py;
-                    if(self->holdTimer)self->holdTimer->cancelTimeout();
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-                    self->scrollLastX=((int)px*(int)self->scrollWidth)/32767;
-                    self->scrollLastY=((int)py*(int)self->scrollHeight)/32767;
-#endif
-                }
-            }
-            if(!self->tapMoved) {
-                self->sendMouseReport(0,px,py,0);
-                return;
-            }
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            if(self->scrollReady) {
-                const int curX=((int)px*(int)self->scrollWidth)/32767;
-                const int curY=((int)py*(int)self->scrollHeight)/32767;
-                const int sdx=curX-self->scrollLastX,sdy=curY-self->scrollLastY;
-                self->scrollLastX=curX;self->scrollLastY=curY;
-                if(sdx || sdy) {
-                    const IOOptionBits phase=self->scrollBegan?(1u<<5):(1u<<4);
-                    self->scrollBegan=true;
-                    self->scrollPixels(sdx,sdy,phase);
-                }
-                return;
-            }
-#endif
-            self->noteScroll(false);
-            self->wheelAccum+=(int)py-(int)self->lastScrollY;
-            self->lastScrollY=py;
-            int wheel=0;
-            if(self->wheelAccum>=(int)self->scrollStep) {
-                wheel=self->wheelAccum/(int)self->scrollStep;
-                self->wheelAccum-=wheel*(int)self->scrollStep;
-            } else if(self->wheelAccum<=-(int)self->scrollStep) {
-                wheel=self->wheelAccum/(int)self->scrollStep;
-                self->wheelAccum-=wheel*(int)self->scrollStep;
-            }
-            self->sendMouseReport(0,px,py,wheel);
-            return;
-        }
-        // Mode 1: one finger held as the left button plus an absolute pointer (the original pointer-only path).
-        if(!down) {
-            if(!self->lastMouseDown)return;   // empty panel frames: stay silent until a contact actually starts
-            self->sendMouseReport(0,self->lastMouseX,self->lastMouseY,0);
-            return;
-        }
-        self->sendMouseReport(1,transformCoordinate(x,30480),transformCoordinate(y,20320),0);
-    }
     // The button driver's thread calls buttonsNotify on every change of the pressed set.
     static void buttonsNotify(void *context,uint32_t mask) {
         NativeHidInput *self=static_cast<NativeHidInput *>(context);
@@ -613,39 +398,22 @@ class NativeHidInput : public IOHIDDevice {
         native_hid_input_observed(4,result);
         return kIOReturnSuccess;
     }
-    static bool isEventDriverEntry(IORegistryEntry *entry) {
-        if(entry->metaCast("IOHIDEventDriver") || entry->metaCast("AppleUserHIDEventService"))return true;
-        // macOS 27's DriverKit AppleUserHIDEventDriver handles mouse/touchscreen HID devices.
-        const char *name=entry->getName();
-        return name && (!strcmp(name,"AppleUserHIDEventDriver") || !strcmp(name,"AppleUserHIDEventService"));
-    }
     bool hasEventDriverCached() {
         if(!eventDriverFound) {
             IORegistryEntry *driver=eventDriver(this,4);
             eventDriverFound=driver!=nullptr;
-            IORegistryEntry *kernelDriver=driver;
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            if(kernelDriver && !kernelDriver->metaCast("IOHIDEventDriver"))kernelDriver=nullptr;
-            if(kernelDriver && !scrollDriver) {
-                scrollDriver=kernelDriver;
-                scrollDriver->retain();
-                scrollSlot=resolveScrollSlot(kernelDriver);
-                scrollReady=scrollSlot!=0;
-                setProperty("NativeHidScrollSlot",(unsigned long long)scrollSlot,32);
-                setProperty("NativeHidScrollReady",scrollReady?1ULL:0ULL,32);
-                setProperty("NativeHidScrollDispatches",0ULL,32);
-                setProperty("NativeHidScrollFallbacks",0ULL,32);
-                IOLog("NativeHidInput: scroll driver %s slot=%u ready=%d\n",
-                      kernelDriver->getMetaClass()?kernelDriver->getMetaClass()->getClassName():"?",scrollSlot,scrollReady?1:0);
-            }
-#endif
-            // Only the kernel IOHIDEventDriver's vtable has the edge-gesture dispatch ABI.
-            if(kernelDriver && (touchEnabled || touchOnly) && !mouseMode)edge::install(kernelDriver);
+            if(driver && (touchEnabled || touchOnly))edge::install(driver);
         }
         return eventDriverFound;
     }
     static bool hasEventDriver(IORegistryEntry *parent,unsigned depth) {return eventDriver(parent,depth)!=nullptr;}
-    // The IOHIDEventDriver (or macOS 27 AppleUserHIDEventDriver) below this device, if one has attached.
+    // macOS 27's DriverKit AppleUserHIDEventDriver is class AppleUserHIDEventService, not kernel IOHIDEventDriver.
+    static bool isEventDriverEntry(IORegistryEntry *entry) {
+        if(entry->metaCast("IOHIDEventDriver") || entry->metaCast("AppleUserHIDEventService"))return true;
+        const char *name=entry->getName();
+        return name && (!strcmp(name,"AppleUserHIDEventDriver") || !strcmp(name,"AppleUserHIDEventService"));
+    }
+    // The IOHIDEventDriver (or AppleUserHIDEventDriver) below this device, if one has attached.
     static IORegistryEntry *eventDriver(IORegistryEntry *parent,unsigned depth) {
         if(!depth)return nullptr;
         OSIterator *it=parent->getChildIterator(gIOServicePlane);if(!it)return nullptr;
@@ -684,12 +452,11 @@ class NativeHidInput : public IOHIDDevice {
         else {self->down=false;source->setTimeoutMS(1000);}
     }
 public:
-    void setTouchOnly() {touchOnly=true;unsigned mouse=0;if(PE_parse_boot_argn("touch-mouse",&mouse,sizeof(mouse)) && mouse>0)mouseMode=mouse>=2?2:1;}
+    void setTouchOnly() {touchOnly=true;}
     void setPowerKeyOnly() {powerKeyOnly=true;}
     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
     OSString *newTransportString() const override {
         if (powerKeyOnly) return OSString::withCString("SPMI");
-        if (mouseMode) return OSString::withCString("Virtual");
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         if (touchOnly) return OSString::withCString("Virtual");
 #endif
@@ -697,7 +464,6 @@ public:
     }
     OSString *newProductString() const override {
         if (powerKeyOnly) return OSString::withCString("Native Consumer Power/Volume Keys");
-        if (mouseMode) return OSString::withCString("Offline touch mouse");
         return OSString::withCString(touchOnly?"Offline touch digitizer":"Offline HID input probe");
     }
     IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override {
@@ -706,7 +472,6 @@ public:
             *out = IOBufferMemoryDescriptor::withBytes(powerKeyDescriptor,sizeof powerKeyDescriptor,kIODirectionNone);
             return *out ? kIOReturnSuccess : kIOReturnNoMemory;
         }
-        if(mouseMode)return (*out=IOBufferMemoryDescriptor::withBytes(mouseDescriptor,sizeof(mouseDescriptor),kIODirectionNone))?kIOReturnSuccess:kIOReturnNoMemory;
         unsigned char combined[sizeof(descriptor)+sizeof(touchDescriptor)];
         size_t size;
         if(touchOnly){size=sizeof(touchDescriptor);memcpy(combined,touchDescriptor,size);}
@@ -771,42 +536,24 @@ public:
 #endif
         PE_parse_boot_argn("touch-split",&split,sizeof(split));
         touchEnabled=!touchOnly && split!=1 && PE_parse_boot_argn("touch-hid",&touch,sizeof(touch)) && touch==1;
-        unsigned mouse=0;
-        const bool mouseArg=PE_parse_boot_argn("touch-mouse",&mouse,sizeof(mouse)) && mouse>0;
-        if(mouseArg){if(touchOnly)mouseMode=mouse>=2?2:1;else touchEnabled=false;}
-        unsigned step=0;
-        if(PE_parse_boot_argn("touch-scroll-step",&step,sizeof(step)) && step>=32 && step<=16384)scrollStep=step;
         // DigitizerCollectionDispatch: IOHIDEventDriver (setDigitizerProperties) reads it up the service plane and then sends each
         // report's fingers as one digitizer collection with a child per finger. Without it a touch screen gets one event per finger,
         // and backboardd takes each as the whole touch set, so no two fingers are ever down together for UIKit (no pinch, no
         // multi-finger or system gestures).
-        if(touchOnly && !mouseMode) {
+        if(touchOnly) {
             setProperty("PrimaryUsagePage",(unsigned long long)0x0d,32);
             setProperty("PrimaryUsage",(unsigned long long)0x04,32);
         }
-        if((touchOnly||touchEnabled)&&!mouseMode){setProperty("Built-In",true);setProperty("DisplayIntegrated",true);setProperty("DigitizerCollectionDispatch",true);}
+        if(touchOnly||touchEnabled){setProperty("Built-In",true);setProperty("DisplayIntegrated",true);setProperty("DigitizerCollectionDispatch",true);}
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         // macOS: WindowServer ties a digitizer to the display whose container ID equals the digitizer's kUSBContainerID (a UUID string,
         // read up the service plane as from a USB device); the built-in display publishes that ID in its EDID (NativeLegacyDisplay.cpp).
-        if((touchOnly||touchEnabled)&&!mouseMode)publishContainerID();
+        if(touchOnly||touchEnabled)publishContainerID();
 #endif
         if(!IOHIDDevice::start(provider))return false;
         timer=IOTimerEventSource::timerEventSource(this,tick);
         if(!timer || inputLoop->addEventSource(timer)!=kIOReturnSuccess) {
             OSSafeReleaseNULL(timer);IOHIDDevice::stop(provider);return false;
-        }
-        if(mouseMode==2) {
-            holdTimer=IOTimerEventSource::timerEventSource(this,mouseHoldTimeout);
-            if(!holdTimer || inputLoop->addEventSource(holdTimer)!=kIOReturnSuccess) {
-                OSSafeReleaseNULL(holdTimer);
-                timer->cancelTimeout();inputLoop->removeEventSource(timer);OSSafeReleaseNULL(timer);
-                IOHIDDevice::stop(provider);return false;
-            }
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            unsigned w=0,h=0;
-            if(PE_parse_boot_argn("touch-scroll-width",&w,sizeof(w)) && w>=200 && w<=4000)scrollWidth=w;
-            if(PE_parse_boot_argn("touch-scroll-height",&h,sizeof(h)) && h>=200 && h<=4000)scrollHeight=h;
-#endif
         }
         if(touchOnly) {
             OSDictionary *matching=IOService::serviceMatching("IOHIDEventDriver");
@@ -832,14 +579,10 @@ public:
         if(touchMatching){touchMatching->remove();touchMatching=nullptr;}
         if((touchOnly||touchEnabled) && &native_touch_set_sink)native_touch_set_sink(nullptr,nullptr);
         if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
-        if(holdTimer){holdTimer->cancelTimeout();inputLoop->removeEventSource(holdTimer);OSSafeReleaseNULL(holdTimer);}
         if(timer){timer->cancelTimeout();inputLoop->removeEventSource(timer);OSSafeReleaseNULL(timer);}
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-        if(scrollDriver){scrollDriver->release();scrollDriver=nullptr;}
-#endif
         IOHIDDevice::stop(provider);
     }
-    void free() override {OSSafeReleaseNULL(holdTimer);OSSafeReleaseNULL(inputLoop);IOHIDDevice::free();}
+    void free() override {OSSafeReleaseNULL(inputLoop);IOHIDDevice::free();}
 };
 OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
 extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
