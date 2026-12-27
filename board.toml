@@ -175,6 +175,8 @@ ramdisk_max_bytes = 199229440
 
 ["adt"."product"."u32"]
 "thin-bezel" = 1
+# 1506 is CoreUI's no-notch display shape (no inner-bezel-island / camera-housing cutout).
+"artwork-device-subtype" = 1506
 
 
 
