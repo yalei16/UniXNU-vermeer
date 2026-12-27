@@ -1377,6 +1377,14 @@ extern volatile uint32_t sheng_edge_cross_type_steals[2] __attribute__((weak_imp
 extern volatile uint32_t sheng_edge_idle_beside_excess[2] __attribute__((weak_import));
 extern volatile int32_t sheng_sleep_stats[8] __attribute__((weak_import));
 extern volatile int32_t native_buttons_stats[10] __attribute__((weak_import));
+extern volatile uint32_t native_touch_seq __attribute__((weak_import));
+extern volatile uint32_t native_touch_count __attribute__((weak_import));
+extern volatile uint32_t native_touch_hid_reports __attribute__((weak_import));
+extern volatile uint32_t native_touch_contacts __attribute__((weak_import));
+extern volatile int32_t native_touch_last_x __attribute__((weak_import));
+extern volatile int32_t native_touch_last_y __attribute__((weak_import));
+extern volatile uint32_t native_touch_edge_install[3] __attribute__((weak_import));
+extern volatile uint32_t native_touch_hid_multi[3] __attribute__((weak_import));
 extern unsigned sheng_thermal_row(unsigned index, char *row, unsigned size) __attribute__((weak_import));
 
 // Live read-only display/GPU telemetry snapshot for SSH 120 Hz A/B benchmarking without rebooting into linux-log.
@@ -1640,6 +1648,18 @@ static int unixnu_disp_diag SYSCTL_HANDLER_ARGS {
            &native_touch_detect ? native_touch_detect[2] : 0u, &native_touch_filter ? native_touch_filter[3] : 0u,
            &native_touch_filter ? native_touch_filter[1] : 0u, &native_touch_filter ? native_touch_filter[2] : 0u,
            native_touch_pin_level ? native_touch_pin_level() : 2u);
+    if (&native_touch_seq && &native_touch_hid_reports) {
+      static const char f_thid[] BL_DC_STR =
+        "[touch hid] seq=%u count=%u reports=%u contacts=%u last=%d,%d edge_inst=%u/%u/%u multi=%u/%u/%u\n";
+      DD_PUT(f_thid, native_touch_seq, native_touch_count, native_touch_hid_reports, native_touch_contacts,
+             (int)native_touch_last_x, (int)native_touch_last_y,
+             &native_touch_edge_install ? native_touch_edge_install[0] : 0u,
+             &native_touch_edge_install ? native_touch_edge_install[1] : 0u,
+             &native_touch_edge_install ? native_touch_edge_install[2] : 0u,
+             &native_touch_hid_multi ? native_touch_hid_multi[0] : 0u,
+             &native_touch_hid_multi ? native_touch_hid_multi[1] : 0u,
+             &native_touch_hid_multi ? native_touch_hid_multi[2] : 0u);
+    }
   }
 #pragma clang diagnostic pop
   text[len] = 0;

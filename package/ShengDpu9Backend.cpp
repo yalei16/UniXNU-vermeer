@@ -720,8 +720,15 @@ static bool dpu9Blank(void *ctx, bool blankOn) {
         st->liveKeyCount = 0u;
         st->stagedKeyCount = 0u;
     } else {
+        const bool restore = st->blanked && st->hasLayout;
         st->blanked = false;
-        st->hasLayout = false; // force full re-program on next present
+        if (restore) {
+            // Power-key blank: the last presented layers are still programmed in the pipes, so
+            // re-enabling Mixer0 (without waiting for a new WindowServer swap) restores the screen.
+            programCtl0Mixers(*st, st->lastPlan, false);
+        } else {
+            st->hasLayout = false; // force full re-program on next present
+        }
     }
     return true;
 }
