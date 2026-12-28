@@ -29,6 +29,7 @@ if MARK not in s:
         "static IOLock *gSnapshotLock=nullptr;\n"
         "// Power-key blank: 1 while the scanout is blacked out; the saved frame is restored on unblank.\n"
         "static volatile uint32_t nativeLegacyPowerBlanked=0;\n"
+        "static volatile uint32_t nativeLegacyPowerBlankDpu=0;\n"
         "static uint8_t *nativeLegacyPowerBlankBackup=nullptr;\n"
         "static uint64_t nativeLegacyPowerBlankBytes=0;\n"
         "static NativeLegacyDisplay *nativeLegacyPowerBlankDisplay=nullptr;\n"
@@ -44,15 +45,17 @@ if MARK not in s:
         "                valid=native_legacy_gop_mapping_observed(this,bootMapping,width,height);\n"
         "                if(valid && primary)__atomic_store_n(&nativeLegacyPowerBlankDisplay,this,__ATOMIC_RELEASE);\n",
     )
-    sub(
-        "        IOLog(\"NativeLegacyDisplay: startDisplay primary=%d bootMapping=%d\\n\", primary?1:0, bootMapping!=nullptr);\n",
-        "        IOLog(\"NativeLegacyDisplay: startDisplay primary=%d bootMapping=%d\\n\", primary?1:0, bootMapping!=nullptr);\n"
-        "        if(primary)__atomic_store_n(&nativeLegacyPowerBlankDisplay,this,__ATOMIC_RELEASE);\n",
-    )
+    old_log = "        IOLog(\"NativeLegacyDisplay: startDisplay primary=%d bootMapping=%d\\n\", primary?1:0, bootMapping!=nullptr);\n"
+    new_log = "        if(primary && bootMapping)announcePoweredByFirmware();\n"
+    if old_log in s:
+        sub(old_log, old_log + "        if(primary)__atomic_store_n(&nativeLegacyPowerBlankDisplay,this,__ATOMIC_RELEASE);\n")
+    else:
+        sub(new_log, new_log + "        if(primary)__atomic_store_n(&nativeLegacyPowerBlankDisplay,this,__ATOMIC_RELEASE);\n")
     # Helpers on the display work loop; these don't change the class layout/vtable.
+    helper_anchor = "    // Called by the GPU client's completion (any thread): the swap is finished on the framebuffer's work loop.\n"
+    assert s.count(helper_anchor) == 1
     sub(
-        "public:\n    // Called by the GPU client's completion (any thread): the swap is finished on the framebuffer's work loop.\n",
-        "public:\n"
+        helper_anchor,
         "    void fillPowerBlank() {\n"
         "        if(!primary || !bootMapping)return;\n"
         "        PE_Video v={};uint32_t w=0,h=0;getDisplayDimensions(&w,&h);\n"
@@ -72,10 +75,12 @@ if MARK not in s:
         "        if(blanked) {\n"
         "            __atomic_store_n(&native_legacy_panel_off,1u,__ATOMIC_RELEASE);\n"
         "            if(dpuBlank) {\n"
+        "                __atomic_store_n(&nativeLegacyPowerBlankDpu,1u,__ATOMIC_RELEASE);\n"
         "                (void)ops->blank(ops->context,true);shadowValid=false;\n"
         "                IOLog(\"sheng display: power key blanks the panel (dpu)\\n\");\n"
         "                return;\n"
         "            }\n"
+        "            __atomic_store_n(&nativeLegacyPowerBlankDpu,0u,__ATOMIC_RELEASE);\n"
         "            if(!nativeLegacyPowerBlankBackup || nativeLegacyPowerBlankBytes<len) {\n"
         "                nativeLegacyPowerBlankBackup=static_cast<uint8_t *>(IOMallocAligned(static_cast<vm_size_t>(len),16384));\n"
         "                nativeLegacyPowerBlankBytes=nativeLegacyPowerBlankBackup?len:0;\n"
@@ -92,6 +97,7 @@ if MARK not in s:
         "        } else {\n"
         "            __atomic_store_n(&native_legacy_panel_off,0u,__ATOMIC_RELEASE);\n"
         "            if(dpuBlank) {\n"
+        "                __atomic_store_n(&nativeLegacyPowerBlankDpu,0u,__ATOMIC_RELEASE);\n"
         "                (void)ops->blank(ops->context,false);\n"
         "                IOLog(\"sheng display: power key restores the panel (dpu)\\n\");\n"
         "                kickSwapQueue();\n"
@@ -108,10 +114,11 @@ if MARK not in s:
         "    // Called by the GPU client's completion (any thread): the swap is finished on the framebuffer's work loop.\n",
     )
     # While blanked, complete swaps without copying so the saved frame stays the displayed one.
+    assert s.count("        if(presentNotDue(request))return;\n") == 1
     sub(
         "        if(presentNotDue(request))return;\n",
         "        if(presentNotDue(request))return;\n"
-        "        if(__atomic_load_n(&nativeLegacyPowerBlanked,__ATOMIC_ACQUIRE)) {\n"
+        "        if(__atomic_load_n(&nativeLegacyPowerBlanked,__ATOMIC_ACQUIRE) && !__atomic_load_n(&nativeLegacyPowerBlankDpu,__ATOMIC_ACQUIRE)) {\n"
         "            noteScanTaken(request,&scanBlank);transferred=true;\n"
         "            native_legacy_transfer_observed(kIOReturnSuccess,request,0);\n"
         "            finishTransfer(request,false,mach_absolute_time());return;\n"
@@ -120,7 +127,7 @@ if MARK not in s:
     # An in-flight GPU copy after a blank must not paint over the black screen.
     sub(
         "        gpuRequest=nullptr;\n        if(gpuRetired) {\n",
-        "        gpuRequest=nullptr;\n        if(__atomic_load_n(&nativeLegacyPowerBlanked,__ATOMIC_ACQUIRE))fillPowerBlank();\n        if(gpuRetired) {\n",
+        "        gpuRequest=nullptr;\n        if(__atomic_load_n(&nativeLegacyPowerBlanked,__ATOMIC_ACQUIRE) && !__atomic_load_n(&nativeLegacyPowerBlankDpu,__ATOMIC_ACQUIRE))fillPowerBlank();\n        if(gpuRetired) {\n",
     )
     # Export the toggle used by ButtonProbe (runs the change on the display work loop).
     sub(
