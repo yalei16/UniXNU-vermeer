@@ -1017,6 +1017,14 @@ extern "C" bool sheng_display_standby_wait_awake(void) {
     return standbyWaitAwakeSlow();
 }
 
+// GopFramebuffer 526+ queries the board before touching display MMIO. With disp-standby=0/1 the MDSS/AHB
+// clocks stay alive; only the opt-in DISP_CC clock-gated mode (3) leaves MMIO inaccessible while asleep.
+extern "C" bool sheng_display_standby_mmio_ready(void) {
+    StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
+    if (!st || st->mode < SHENG_DISP_MODE_CLKGATE) return true;
+    return st->state == SHENG_DISP_STATE_AWAKE;
+}
+
 extern "C" void sheng_display_standby_sleep_quiesce(void) {
     StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
     if (!st || !st->lock || !st->workerStarted) return;
