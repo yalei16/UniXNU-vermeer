@@ -1476,9 +1476,9 @@ void gtServe(Session &s) {
     unsigned lastCount = 0xffffffffu, active = 0;
     const uint32_t maxX = gGt.maxX ? gGt.maxX : 144000;
     const uint32_t maxY = gGt.maxY ? gGt.maxY : 320000;
-    // Keep 250 Hz sampling while a finger is down; idle at 125 Hz to cut wakeups/heat without
-    // delaying the next touch by more than 8 ms.
-    auto gtPause = [&]() { IOSleep(active ? 4 : 8); };
+    // Coalesce Goodix polling to ~100 Hz active / ~60 Hz idle: BackBoard/Gestures chokes on 160 Hz direct-touch reports,
+    // and idle polling is a constant wakeup source.
+    auto gtPause = [&]() { IOSleep(active ? 8 : 16); };
     for (;;) {
         native_touch_loop_step = 1;
         if (!gtRead(s, gGt.touchAddr, buf, 26)) {
@@ -1508,7 +1508,7 @@ void gtServe(Session &s) {
         }
         const unsigned count = buf[2] & 0xf;
         if (count > 10) {gtWrite(s, gGt.touchAddr, &zero, 1); native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;}
-        if (count > 2 && gtRead(s, gGt.touchAddr + 26, buf + 26, (count - 2) * 8)) {
+        if (count > 2 && !gtRead(s, gGt.touchAddr + 26, buf + 26, (count - 2) * 8)) {
             native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;
         }
         if (!gtWrite(s, gGt.touchAddr, &zero, 1)) {native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;}
@@ -1524,7 +1524,7 @@ void gtServe(Session &s) {
         for (unsigned i = 0; i < count && n < NVT_SLOTS; ++i) {
             const uint8_t *t = buf + 8 + 8 * i;
             const uint32_t id = t[0] >> 4, kind = t[0] & 0xf;
-            if (id >= 10 || kind == 1 || kind == 3) continue;
+            if (id >= 10 || (kind != 0 && kind != 2)) continue;   // only down/contact records are active fingers
             const uint32_t rawX = gtLe16(t + 2), rawY = gtLe16(t + 4);
             uint32_t x = uint32_t(uint64_t(rawX) * 30479 / maxX);
             uint32_t y = uint32_t(uint64_t(rawY) * 20319 / maxY);

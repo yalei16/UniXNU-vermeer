@@ -79,6 +79,12 @@ PROPERTY_OLD = '''            done=setProperty("DisplayAttributes",attributes) &
                  setProperty("TimingElements",timings) && setProperty("PreferredTimingElements",timings) &&
                  setDigitalOutMode(kDisplayColorID,kDisplayTimingID)==kIOReturnSuccess &&
                  setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);'''
+PROPERTY_V2_OLD = '''            done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
+                 setProperty("TimingElements",timings) && setProperty("PreferredTimingElements",timings) &&
+                 setDigitalOutMode(kDisplayColorID,kDisplayTimingID)==kIOReturnSuccess &&
+                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling) &&
+                 setProperty("IOMFBSupportsRotation",kOSBooleanFalse) && setProperty("SupportsRotation",kOSBooleanFalse) &&
+                 setProperty("IOMFBDisableFlip",kOSBooleanTrue);'''
 
 # Set preferredUIScale on DisplayAttributes (the IOMFB display attributes dictionary) and, when the timing
 # elements serialize as dictionaries, on each timing dictionary through the IOKit XML codec.
@@ -155,8 +161,14 @@ def patch(path):
     s = replace_once(s, PRODUCT_OLD, PRODUCT_NEW, 'product id')
     s = replace_once(s, SCALING_DECL_OLD, SCALING_DECL_NEW, 'scaling capacity')
     s = replace_once(s, SCALING_OLD, SCALING_NEW, 'scaling limits')
-    s = replace_once(s, LAYER_OLD, LAYER_NEW, 'publishOneLayer')
-    s = replace_once(s, PROPERTY_OLD, PROPERTY_NEW, 'display attributes')
+    if LAYER_OLD in s:
+        s = replace_once(s, LAYER_OLD, LAYER_NEW, 'publishOneLayer')
+    elif 'setObject("FullFrameRequired",full)' not in s:
+        raise SystemExit('publishOneLayer: anchor count 0')
+    if PROPERTY_OLD in s:
+        s = replace_once(s, PROPERTY_OLD, PROPERTY_NEW, 'display attributes')
+    else:
+        s = replace_once(s, PROPERTY_V2_OLD, PROPERTY_NEW, 'display attributes')
     s = replace_once(s, EDID_ANCHOR, EDID_REPLACEMENT, 'edid dtd')
     # Truthful zero-hardware-rotation capabilities: never remove IOMFBDisableFlip on the single-layer path.
     s = s.replace('removeProperty("IOMFBDisableFlip")', '')

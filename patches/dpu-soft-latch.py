@@ -27,10 +27,23 @@ NEW = (
     "        if(softDone)pending=false;"
 )
 
+NEW_ANCHOR = (
+    "        gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),flush,ns,shownSlot,pendingSlot);\n"
+)
+SOFT_AFTER_PENDING = (
+    "        static uint64_t softLatchNs=0;\n"
+    "        if(!softLatchNs){unsigned us=50000u;PE_parse_boot_argn(\"gop-latch-us\",&us,sizeof us);"
+    "softLatchNs=(us>=2000u&&us<=50000u)?(uint64_t)us*1000ull:50000000ull;}\n"
+    "        if(pending && ns>=softLatchNs)pending=false;\n"
+)
+
 if "gop-latch-us" in s:
     print(f"{p}: gop-latch-us already present")
-else:
-    if s.count(OLD) != 1:
-        raise SystemExit(f"{p}: latchTick anchor count {s.count(OLD)}")
+elif s.count(OLD) == 1:
     p.write_text(s.replace(OLD, NEW, 1), encoding='utf-8')
-    print(f"{p}: soft latch confirmation patched")
+    print(f"{p}: soft latch confirmation patched (legacy latchTick)")
+elif s.count(NEW_ANCHOR) == 1:
+    p.write_text(s.replace(NEW_ANCHOR, SOFT_AFTER_PENDING + NEW_ANCHOR, 1), encoding='utf-8')
+    print(f"{p}: soft latch confirmation patched (GopFramebuffer 526 latchTick)")
+else:
+    raise SystemExit(f"{p}: latchTick anchor count old={s.count(OLD)} new={s.count(NEW_ANCHOR)}")
