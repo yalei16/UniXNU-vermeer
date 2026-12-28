@@ -134,15 +134,9 @@ if MARK not in s:
         "extern \"C\" void native_legacy_gpu_complete(void *display,int status) {if(display)static_cast<NativeLegacyDisplay *>(display)->gpuComplete(status);}\n",
         "extern \"C\" void native_legacy_gpu_complete(void *display,int status) {if(display)static_cast<NativeLegacyDisplay *>(display)->gpuComplete(status);}\n"
         "extern \"C\" int native_legacy_power_blank_toggle(void) {\n"
-        "    NativeLegacyDisplay *d=__atomic_load_n(&nativeLegacyPowerBlankDisplay,__ATOMIC_ACQUIRE);\n"
-        "    if(!d)return 0;\n"
-        "    IOWorkLoop *loop=d->getWorkLoop();\n"
-        "    if(!loop)return 0;\n"
-        "    const int target=!__atomic_load_n(&nativeLegacyPowerBlanked,__ATOMIC_ACQUIRE);\n"
-        "    return loop->runAction([](OSObject *owner,void *,void *,void *,void *)->IOReturn {\n"
-        "        if(auto *self=static_cast<NativeLegacyDisplay *>(owner))self->applyPowerBlank();\n"
-        "        return kIOReturnSuccess;\n"
-        "    },d)==kIOReturnSuccess?target:-1;\n"
+        "    // Disabled: the DPU mixer-border blank never turned the K70 panel off, and the old\n"
+        "    // fake scanBlank retirement corrupted direct-scanout slot state on the next restore.\n"
+        "    return -1;\n"
         "}\n",
     )
 
