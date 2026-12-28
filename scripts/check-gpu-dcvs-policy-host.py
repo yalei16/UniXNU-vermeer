@@ -227,11 +227,13 @@ void testDesktopAwareTriStateDisplayWake() {
     d = sheng_gpu_dcvs_decide(&game, &in, &st);
     CHECK(d.want == 3 && !d.display_boosted);
 
-    // Mode 1 also suppressed under LPM, HIGH_POWER, panel_off, and thermal_level >= 1.
+    // Mode 1 also suppressed under LPM, HIGH_POWER, panel_off, and thermal_level >= 2.
+    // Battery-packed moderate pressure (level 1, 42 C pack) keeps display_wake on phones.
     CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_LOW_POWER, false, 0, false).display_wake);
     CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_HIGH_POWER, false, 0, false).display_wake);
     CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, true, 0, false).display_wake);
-    for (uint32_t lvl = 1; lvl <= 4; ++lvl) {
+    CHECK(sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, 1, false).display_wake);
+    for (uint32_t lvl = 2; lvl <= 4; ++lvl) {
         CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, lvl, false).display_wake);
     }
 
@@ -241,7 +243,7 @@ void testDesktopAwareTriStateDisplayWake() {
     const auto off = sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, 0, false);
     CHECK(!off.display_wake && !sheng_gpu_dcvs_eligible(&off, false, 60000, 3));
 
-    // Mode 2 (ALWAYS): active on desktop AND gaming (AUTO/HIGH_POWER, nominal), still suppressed by LPM/panel_off/thermal.
+    // Mode 2 (ALWAYS): active on desktop AND gaming (AUTO/HIGH_POWER, nominal), still suppressed by LPM/panel_off/heavy thermal.
     sheng_gpu_dcvs_set_display_wake_mode(&base, SHENG_GPU_DISPLAY_WAKE_ALWAYS);
     CHECK(base.display_wake_mode == SHENG_GPU_DISPLAY_WAKE_ALWAYS && base.display_wake);
     const auto alwaysGame = sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, 0, true);
@@ -254,7 +256,8 @@ void testDesktopAwareTriStateDisplayWake() {
     CHECK(sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_HIGH_POWER, false, 0, true).display_wake);
     CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_LOW_POWER, false, 0, false).display_wake);
     CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, true, 0, false).display_wake);
-    CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, 1, false).display_wake);
+    CHECK(sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, 1, false).display_wake);
+    CHECK(!sheng_gpu_dcvs_effective_config_ex(&base, SHENG_GPU_PM_AUTO, false, 2, false).display_wake);
 
     // Out-of-range mode clamps safely to ALWAYS.
     sheng_gpu_dcvs_set_display_wake_mode(&base, 99u);

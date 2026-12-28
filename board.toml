@@ -330,7 +330,11 @@ ramdisk_max_bytes = 199229440
 #    apps are recognized across separate APFS containers.
 # 4. AppPredictionClient +[ATXAppDisplayIdentifiers supportsAppWithRecord:] (26C5035r dyld_shared_cache_arm64e.11 +0x7389ac4):
 #    redirect URLByStandardizingPath to URLByResolvingSymlinksInPath so firmlinked user apps and Safari appear in Apps.app.
+# 5. QuartzCore IOMFBDisplay::use_assembly_surface (26C5035r dyld_shared_cache_arm64e.03 +0x5de5d24):
+#    return true when render rect != physical rect, so scaled/rotated modes use GPU assembly
+#    (copy_surface) into a full native 1440x3200 frame for DPU direct scanout (360x800@2x backing mode).
 "text_fixups" = [
+  "dyld_shared_cache_arm64e.03,5de5d24,09030037,18000014",
   "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
   "dyld_shared_cache_arm64e.01,8958c,0000018bc0035fd6610040f9,0008408b0000018bc0035fd6",
   "dyld_shared_cache_arm64e.01,1490d0,0000018bc0035fd6610040f9,0008408b0000018bc0035fd6",

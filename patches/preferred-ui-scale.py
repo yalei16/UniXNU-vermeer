@@ -1,12 +1,17 @@
-"""Publish preferredUIScale on the timing element so macOS lays out larger HiDPI points on the native scanout.
+"""Publish preferredUIScale and truthful macOS display capabilities for K70 HiDPI scaling.
 
-QuartzCore's WindowServer IOMFBDisplay reads preferredUIScale from its timing/display attribute dictionaries
-(windowserver-iomfb-display.cpp) and stores it on the CADisplayMode. NativeLegacyDisplay publishes
-TimingElements/PreferredTimingElements as IOAVVideoTimingElement objects without that Apple-driver-only key, so WindowServer keeps
-the unscaled points. Add preferredUIScale from offline-legacy-unit-scale to DisplayAttributes, and also
-re-serialize the timing array through the IOKit XML codec to add it to each timing dictionary when the
-elements serialize as dictionaries. The native scanout surface stays 1440x3200; only the point size
-QuartzCore derives from it changes.
+Publishes preferredUIScale/timing from offline-legacy-unit-scale and timing-div (720x1600 points @2x on
+the 1440x3200 panel), and adds the OPD2515-proven R0 capabilities used by macOS 27.3 scaled HiDPI modes:
+
+  - ProductAttributes.ManufacturerID=BOE + 64-bit little-endian ASCII ProductID "A19255" (0x353532393141)
+    so SkyLight/CoreDisplay matches the Display Override plist at
+    /Library/Displays/Contents/Resources/Overrides/DisplayVendorID-610/DisplayProductID-19255;
+  - RGBLayer_MinScaleFraction=1 / RGBLayer_MaxScale=2, YUV 1/1, so the 720x1600 backing mode
+    (360x800 points @2x) passes SkyLight/SanitizeDimensionScale as a 2x scale to the 1440x3200 panel;
+  - FullFrameRequired=1, IOMFBSupportsRotation=false, SupportsRotation=false, IOMFBDisableFlip=true,
+    so WindowServer does rotation/scaling in QuartzCore's GPU assembly surface and submits native
+    1440x3200 full-frame swaps to the DPU direct-scanout path. Pair with dyld_shared_cache text_fixup
+    +0x5de5d24 (IOMFBDisplay::use_assembly_surface) in board.toml.
 
 Anchors target the newer GopFramebuffer (c24022f) publishDisplayAttributes/publishDisplayContainer.
 
@@ -19,10 +24,8 @@ ATTRIBUTES_ANCHOR = '        OSObject *timing=native_legacy_ioav_timing(timingDa
 ATTRIBUTES_REPLACEMENT = '''        unsigned uiScale=1;PE_parse_boot_argn("offline-legacy-unit-scale",&uiScale,sizeof(uiScale));
         if(uiScale<1 || uiScale>4)uiScale=1;
         // Publish the timing at 1/timingDiv of the scanout (blanking included, pixel clock recomputed): with
-        // timing-div=4 and unit-scale=4 a 1440x3200 panel offers 360x800 points with 4x backing (1440x3200,
-        // native scanout, no scaling). With timing-div=2 and unit-scale=2 it offers 720x1600 points at 2x.
-        // NativeFormatHorizontal/VerticalPixels must shrink with it: WindowServer derives the mode list from
-        // those attributes; preferredUIScale then selects the HiDPI backing scale.
+        // timing-div=2 and unit-scale=2 a 1440x3200 panel offers 720x1600 points at 2x. The Display Override
+        // adds a 720x1600 backing (360x800 points @2x) scaled mode for GPU assembly -> native direct scanout.
         unsigned timingDiv=1;PE_parse_boot_argn("offline-legacy-timing-div",&timingDiv,sizeof(timingDiv));
         if(timingDiv<1 || timingDiv>4)timingDiv=1;
         if(timingDiv>1) {
@@ -45,6 +48,32 @@ INCLUDES = [
     '#include <libkern/c++/OSSerialize.h>',
     '#include <libkern/c++/OSUnserialize.h>',
 ]
+
+PRODUCT_OLD = '!putString(product,"ManufacturerID","UNX") || !putNumber(product,"ProductID",0) || !putNumber(product,"SerialNumber",0) ||'
+PRODUCT_NEW = '!putString(product,"ManufacturerID","BOE") || !putNumber(product,"ProductID",0x353532393141ULL,64) || !putNumber(product,"SerialNumber",0) ||'
+
+SCALING_DECL_OLD = '*source=OSDictionary::withCapacity(5),*scaling=OSDictionary::withCapacity(2);'
+SCALING_DECL_NEW = '*source=OSDictionary::withCapacity(5),*scaling=OSDictionary::withCapacity(4);'
+SCALING_OLD = 'if(!putNumber(scaling,"RGBLayer_MinScaleFraction",4) || !putNumber(scaling,"RGBLayer_MaxScale",4))break;'
+SCALING_NEW = ('if(!putNumber(scaling,"RGBLayer_MinScaleFraction",1) || !putNumber(scaling,"RGBLayer_MaxScale",2) ||\n'
+               '               !putNumber(scaling,"YUVLayer_MinScaleFraction",1) || !putNumber(scaling,"YUVLayer_MaxScale",1))break;')
+
+LAYER_OLD = (
+    '    void publishOneLayer() {\n'
+    '        OSDictionary *layers=OSDictionary::withCapacity(1);\n'
+    '        OSNumber *count=OSNumber::withNumber(1ULL,32);\n'
+    '        if(layers && count && layers->setObject("MaxNumLayers",count))setProperty("IOMFBNumLayers",layers);\n'
+    '        OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);'
+)
+LAYER_NEW = (
+    '    void publishOneLayer() {\n'
+    '        OSDictionary *layers=OSDictionary::withCapacity(2);\n'
+    '        OSNumber *count=OSNumber::withNumber(1ULL,32);\n'
+    '        OSNumber *full=OSNumber::withNumber(1ULL,32);\n'
+    '        if(layers && count && full && layers->setObject("MaxNumLayers",count) && layers->setObject("FullFrameRequired",full))setProperty("IOMFBNumLayers",layers);\n'
+    '        OSSafeReleaseNULL(full);OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);\n'
+    '        setProperty("IOMFBDisableFlip",kOSBooleanTrue);'
+)
 
 PROPERTY_OLD = '''            done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
                  setProperty("TimingElements",timings) && setProperty("PreferredTimingElements",timings) &&
@@ -81,7 +110,9 @@ PROPERTY_NEW = '''            OSObject *publishedTimings=nullptr;
                  setProperty("TimingElements",publishedTimings?publishedTimings:(OSObject *)timings) &&
                  setProperty("PreferredTimingElements",publishedTimings?publishedTimings:(OSObject *)timings) &&
                  setDigitalOutMode(kDisplayColorID,kDisplayTimingID)==kIOReturnSuccess &&
-                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
+                 setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling) &&
+                 setProperty("IOMFBSupportsRotation",kOSBooleanFalse) && setProperty("SupportsRotation",kOSBooleanFalse) &&
+                 setProperty("IOMFBDisableFlip",kOSBooleanTrue);
             OSSafeReleaseNULL(publishedTimings);'''
 
 # The attached IODisplay's EDID is what CoreDisplay reads for the mode list: its base detailed timing
@@ -106,38 +137,32 @@ EDID_REPLACEMENT = '''        unsigned edidDiv=1;PE_parse_boot_argn("offline-leg
 '''
 
 
-# Advertise display rotation capability so WindowServer can offer landscape (800x360) modes.
-ROTATION_ANCHOR = '                if(valid)native_legacy_hotplug_notify(this,1);'
-ROTATION_REPLACEMENT = '''                if(valid)setProperty("IOMFBSupportsRotation",kOSBooleanTrue);
-                if(valid)native_legacy_hotplug_notify(this,1);'''
+def replace_once(s, old, new, label):
+    count = s.count(old)
+    if count != 1:
+        raise SystemExit(f'{label}: anchor count {count}')
+    return s.replace(old, new, 1)
+
 
 def patch(path):
     s = path.read_text(encoding='utf-8')
     if 'preferredUIScale' in s:
         raise SystemExit(f'{path}: preferredUIScale already patched')
-    if INCLUDE_ANCHOR not in s:
-        raise SystemExit(f'{path}: include anchor missing')
-    s = s.replace(INCLUDE_ANCHOR, INCLUDE_ANCHOR + '\n' + '\n'.join(INCLUDES), 1)
-    if s.count(ATTRIBUTES_ANCHOR) != 1:
-        raise SystemExit(f'{path}: timing anchor count {s.count(ATTRIBUTES_ANCHOR)}')
-    s = s.replace(ATTRIBUTES_ANCHOR, ATTRIBUTES_REPLACEMENT, 1)
-    if s.count(NATIVE_FORMAT_OLD) != 1:
-        raise SystemExit(f'{path}: native format anchor count {s.count(NATIVE_FORMAT_OLD)}')
-    s = s.replace(NATIVE_FORMAT_OLD, NATIVE_FORMAT_NEW, 1)
-    if s.count(ATTRIBUTE_KEY_OLD) != 1:
-        raise SystemExit(f'{path}: attributes key anchor count {s.count(ATTRIBUTE_KEY_OLD)}')
-    s = s.replace(ATTRIBUTE_KEY_OLD, ATTRIBUTE_KEY_NEW, 1)
-    if s.count(PROPERTY_OLD) != 1:
-        raise SystemExit(f'{path}: publishDisplayAttributes anchor count {s.count(PROPERTY_OLD)}')
-    s = s.replace(PROPERTY_OLD, PROPERTY_NEW, 1)
-    if s.count(EDID_ANCHOR) != 1:
-        raise SystemExit(f'{path}: EDID DTD anchor count {s.count(EDID_ANCHOR)}')
-    s = s.replace(EDID_ANCHOR, EDID_REPLACEMENT, 1)
-    if s.count(ROTATION_ANCHOR) != 1:
-        raise SystemExit(f'{path}: rotation anchor count {s.count(ROTATION_ANCHOR)}')
-    s = s.replace(ROTATION_ANCHOR, ROTATION_REPLACEMENT, 1)
+    s = replace_once(s, INCLUDE_ANCHOR, INCLUDE_ANCHOR + '\n' + '\n'.join(INCLUDES), 'include')
+    s = replace_once(s, ATTRIBUTES_ANCHOR, ATTRIBUTES_REPLACEMENT, 'timing')
+    s = replace_once(s, NATIVE_FORMAT_OLD, NATIVE_FORMAT_NEW, 'native format')
+    s = replace_once(s, ATTRIBUTE_KEY_OLD, ATTRIBUTE_KEY_NEW, 'preferredUIScale key')
+    s = replace_once(s, PRODUCT_OLD, PRODUCT_NEW, 'product id')
+    s = replace_once(s, SCALING_DECL_OLD, SCALING_DECL_NEW, 'scaling capacity')
+    s = replace_once(s, SCALING_OLD, SCALING_NEW, 'scaling limits')
+    s = replace_once(s, LAYER_OLD, LAYER_NEW, 'publishOneLayer')
+    s = replace_once(s, PROPERTY_OLD, PROPERTY_NEW, 'display attributes')
+    s = replace_once(s, EDID_ANCHOR, EDID_REPLACEMENT, 'edid dtd')
+    # Truthful zero-hardware-rotation capabilities: never remove IOMFBDisableFlip on the single-layer path.
+    s = s.replace('removeProperty("IOMFBDisableFlip")', '')
     path.write_text(s, encoding='utf-8')
-    print(f'{path}: preferredUIScale timing patch applied')
+    print(f'{path}: preferredUIScale + display override capabilities applied')
+
 
 if __name__ == '__main__':
     for arg in sys.argv[1:]:

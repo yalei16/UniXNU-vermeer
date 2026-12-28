@@ -148,7 +148,9 @@ static inline ShengGpuDcvsConfig sheng_gpu_dcvs_effective_config_ex(
     if (cfg.display_wake_mode == SHENG_GPU_DISPLAY_WAKE_OFF) {
         cfg.display_wake = false;
     } else if (cfg.display_wake_mode == SHENG_GPU_DISPLAY_WAKE_DESKTOP) {
-        cfg.display_wake = (!active_gpu_render && thermal_level == 0u &&
+        // Battery-backed moderate pressure (level 1, e.g. 42 C pack) is routine on a phone;
+        // keep display-wait GPU boosts during moderate pressure and suppress only at heavy (>=2).
+        cfg.display_wake = (!active_gpu_render && thermal_level <= 1u &&
                             power_mode == SHENG_GPU_PM_AUTO && !panel_off);
     } else {
         cfg.display_wake = true;
@@ -172,8 +174,10 @@ static inline ShengGpuDcvsConfig sheng_gpu_dcvs_effective_config_ex(
         cfg.idle_ns = 80000000ull;
     }
 
-    if (thermal_level >= 1u) {
+    if (thermal_level >= 2u) {
         cfg.display_wake = false;
+    }
+    if (thermal_level >= 1u) {
         if (thermal_level >= 3u) {
             cfg.floor = 1u;
             cfg.active_floor = 1u;

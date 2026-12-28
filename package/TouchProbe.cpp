@@ -1476,45 +1476,48 @@ void gtServe(Session &s) {
     unsigned lastCount = 0xffffffffu, active = 0;
     const uint32_t maxX = gGt.maxX ? gGt.maxX : 144000;
     const uint32_t maxY = gGt.maxY ? gGt.maxY : 320000;
+    // Keep 250 Hz sampling while a finger is down; idle at 125 Hz to cut wakeups/heat without
+    // delaying the next touch by more than 8 ms.
+    auto gtPause = [&]() { IOSleep(active ? 4 : 8); };
     for (;;) {
         native_touch_loop_step = 1;
         if (!gtRead(s, gGt.touchAddr, buf, 26)) {
             native_touch_cost[3] = native_touch_cost[3] + 1;
-            IOSleep(4);
+            gtPause();
             continue;
         }
         native_touch_cost[1] = native_touch_cost[1] + 1;
         if (buf[0] == 0) {
             if (active) {gtPublish(0, nullptr, nullptr, nullptr); active = 0; lastCount = 0;}
-            IOSleep(4);
+            gtPause();
             continue;
         }
-        if (!gtChecksum(buf, 8)) {native_touch_cost[3] = native_touch_cost[3] + 1; IOSleep(4); continue;}
+        if (!gtChecksum(buf, 8)) {native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;}
         if (buf[0] & 0x40) {
             if ((buf[2] & 0xf) == 3) gtReset();
             if (active) {gtPublish(0, nullptr, nullptr, nullptr); active = 0; lastCount = 0;}
-            IOSleep(4);
+            gtPause();
             continue;
         }
         const uint8_t zero = 0;
         if (!(buf[0] & 0x80)) {
             gtWrite(s, gGt.touchAddr, &zero, 1);
             if (active) {gtPublish(0, nullptr, nullptr, nullptr); active = 0; lastCount = 0;}
-            IOSleep(4);
+            gtPause();
             continue;
         }
         const unsigned count = buf[2] & 0xf;
-        if (count > 10) {gtWrite(s, gGt.touchAddr, &zero, 1); native_touch_cost[3] = native_touch_cost[3] + 1; IOSleep(4); continue;}
+        if (count > 10) {gtWrite(s, gGt.touchAddr, &zero, 1); native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;}
         if (count > 2 && gtRead(s, gGt.touchAddr + 26, buf + 26, (count - 2) * 8)) {
-            native_touch_cost[3] = native_touch_cost[3] + 1; IOSleep(4); continue;
+            native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;
         }
-        if (!gtWrite(s, gGt.touchAddr, &zero, 1)) {native_touch_cost[3] = native_touch_cost[3] + 1; IOSleep(4); continue;}
+        if (!gtWrite(s, gGt.touchAddr, &zero, 1)) {native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;}
         native_touch_cost[4] = native_touch_cost[4] + 1;
         if (count && !gtChecksum(buf + 8, count * 8 + 2)) {
-            native_touch_cost[3] = native_touch_cost[3] + 1; IOSleep(4); continue;
+            native_touch_cost[3] = native_touch_cost[3] + 1; gtPause(); continue;
         }
         const size_t compare = 8 + count * 8;
-        if (count == lastCount && !memcmp(buf, last, compare)) {IOSleep(4); continue;}
+        if (count == lastCount && !memcmp(buf, last, compare)) {gtPause(); continue;}
         memcpy(last, buf, compare); lastCount = count;
         int ids[NVT_SLOTS], xs[NVT_SLOTS], ys[NVT_SLOTS];
         unsigned n = 0;
@@ -1537,7 +1540,7 @@ void gtServe(Session &s) {
             printf("gt9916: %u contact(s), first id=%d x=%d y=%d (raw %u,%u of %ux%u)\n",
                    n, ids[0], xs[0], ys[0], gtLe16(buf + 8 + 2), gtLe16(buf + 8 + 4), maxX, maxY);
         }
-        IOSleep(4);
+        gtPause();
     }
 }
 
