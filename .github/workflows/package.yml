@@ -18,13 +18,13 @@ on:
         options: ["16k", "4k"]
         default: "16k"
       unixnu_ref:
-        description: "UniXNU core ref (pinned to sheng main with aligned Adreno740/GopFramebuffer; override to test another)"
+        description: "UniXNU core ref (pinned to sheng main with aligned Adreno740/GopFramebuffer/NativeMetal; override to test another)"
         type: string
-        default: "45d3308c932cc32ee3b604900ed4e347a4ba59d1"
+        default: "114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197"
       nativemetal_ref:
-        description: "NativeMetal ref (pinned to the verified revision; override to test another)"
+        description: "NativeMetal ref (pinned to sheng main; override to test another)"
         type: string
-        default: "19d7e705ad716b3659908a7bc2eb7536de0b65e0"
+        default: "2ff51c48d99817a3ae586108388e8a3af4cd219b"
       init_data:
         description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
         type: boolean
