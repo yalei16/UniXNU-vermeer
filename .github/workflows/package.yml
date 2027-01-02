@@ -139,13 +139,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: uefi-vermeer
-          key: uefi-vermeer-24e69029-v1
+          key: uefi-vermeer-40d27689-v1
 
       - uses: actions/checkout@v4
         if: steps.uefi-cache.outputs.cache-hit != 'true'
         with:
           repository: yalei16/uefi-vermeer
-          ref: 24e690297ec637e731bdbc6bbac63b1900d656a2
+          ref: 40d276898b33807374676aed3fdc82f2bfac4a3a
           path: uefi-vermeer
           submodules: recursive
 
@@ -154,7 +154,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: uefi-vermeer
-          key: uefi-vermeer-24e69029-v1
+          key: uefi-vermeer-40d27689-v1
 
       - name: K70 DRAM size patch
         run: |
