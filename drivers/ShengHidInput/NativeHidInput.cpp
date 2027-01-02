@@ -93,13 +93,7 @@ extern "C" {volatile uint32_t native_touch_hid_multi[3];}
 extern "C" {volatile uint32_t native_touch_edge_stats[4];} // installed stays zero
 static void install(IORegistryEntry *) {}
 #else
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-// macOS 27.3 (26C5035r): IOHIDEventService has 326 slots (272 IOService + 54 HID service); the DriverKit
-// service object AppleUserHIDEventService has exactly those 326 slots and dispatchEvent is slot 302.
-enum {kSlots=352,kDispatch=302,kGetType=18,kGetInteger=23,kSetInteger=24,kGetFixed=25,kContacts=256};
-#else
 enum {kSlots=256,kDispatch=198,kGetType=18,kGetInteger=23,kSetInteger=24,kGetFixed=25,kContacts=256};
-#endif
 enum : uint32_t {kDigitizer=11,kX=0xB0000,kY=0xB0001,kIndex=0xB0005,kMask=0xB0007,kTouch=0xB0009,kMaskTouch=2,kFromEdgeTip=0x800};
 // 48 panel pixels of 3048 x 2032 (the sweet reference uses 48 px), in the driver's normalised IOFixed coordinates.
 static const int32_t kEdgeX=48*65536/3048,kEdgeY=48*65536/2032;
@@ -113,9 +107,9 @@ extern "C" {volatile uint32_t native_touch_edge_stats[4];}   // [0] installed, [
 // [0] reports with two or more fingers down, [1] the most fingers down in one report, [2] tip-up entries sent for vanished fingers
 extern "C" {volatile uint32_t native_touch_hid_multi[3];}
 #if __has_feature(ptrauth_calls)
-// arm64e: an object's vtable pointer is signed with the DA key (address of the object, discriminator 0xcda1 of OSMetaClassBase),
-// each slot with the IA key (address of the slot, the discriminator of the virtual function). The table below holds the
-// discriminators for 24A446 (iPadOS 27) or 26C5035r (macOS 27.3) as selected above.
+// arm64e (iPadOS 27): an object's vtable pointer is signed with the DA key (address of the object, discriminator 0xcda1 of OSMetaClassBase),
+// each slot with the IA key (address of the slot, the discriminator of the virtual function). IOHIDFamily-2238.120.5 keeps the slot numbers
+// above; the discriminators are those of 24A446's vtables.
 enum : uint16_t {kDivDispatch=0x1134,kDivGetType=0x8758,kDivGetInteger=0x02c5,kDivSetInteger=0x130e,kDivGetFixed=0xf637,kVptrDiscriminator=0xcda1};
 static void **vtableOf(void *object) {
     return reinterpret_cast<void **>(ptrauth_auth_data(*reinterpret_cast<void **>(object),ptrauth_key_process_independent_data,
@@ -177,45 +171,13 @@ static void dispatch(IOService *self,OSObject *event,IOOptionBits options) {
 // This device's own event driver gets the wrapped copy; any other driver keeps the original table.
 #if __has_feature(ptrauth_calls)
 // The copy's slots are signed for their new addresses, each with its own discriminator. Those are Apple's: the diversity of each slot's
-// authenticated fixup in the target OS kernelcache (26C5035r IOHIDEventService/AppleUserHIDEventService 326 slots; 24A446 220 slots).
+// authenticated fixup in 24A446's kernelcache (IOHIDEventDriver's vtable, 220 slots, IOHIDFamily-2238.120.5; ipsw kernel cpp --methods).
 // They are not searched for: a kernel pointer's PAC has about 24 bits, so among 65536 discriminators a slot often has a second one whose
 // signature for the old address is the same, and the first match found was then wrong for the copy (slot 214, 0xcca1: a PAC failure in
 // IOHIDFamily and dead touch, untagged-31ec7a92ba). Every slot is checked against the original table before the copy is used; a table that
 // is not this one (another OS build) is left alone. [0] the outcome (1 another class, 2 a slot that did not check out, 3 installed), [1]
 // the number of slots copied (0 = not installed), [2] the first slot that did not check out (kSlots: none).
 extern "C" {volatile uint32_t native_touch_edge_install[3];}
-#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-static const uint16_t kSlotDiversity[]={
-    0x3771,0x56b7,0xbaa2,0x3607,0x2e4a,0x3a87,0x89a9,0xfffc,0xfc74,0x5635,0xbe60,0x32e5,
-    0x9209,0xb518,0x565f,0xab6d,0x8ee2,0x46e9,0xe986,0x7ec6,0xb1d4,0x4a6a,0xedc5,0x0112,
-    0xb5b6,0x2429,0x69d8,0x682c,0x7886,0x1f38,0x3b4b,0xb785,0xe3f2,0x5a9b,0xfb88,0x9439,
-    0x69d2,0x3c13,0x7d04,0x5c68,0x6a10,0x7a2a,0xaf75,0x137e,0x0655,0xb634,0xd8c1,0xf903,
-    0x7094,0x29d3,0x8344,0x4e01,0x0103,0x2aaf,0xaa49,0x93ad,0x1fd6,0xeab2,0x1e42,0xd6df,
-    0x8d1b,0xfaa7,0x9bb1,0x6307,0xf467,0x4f9e,0xca63,0xb616,0xfc65,0xcd21,0xaeb2,0xb713,
-    0xa726,0x1e4b,0x8cad,0x6e18,0x7974,0x43aa,0x12e9,0x4578,0x4275,0xff53,0x1814,0x122e,
-    0x13f6,0x1d35,0xacb1,0x7eb0,0x1262,0x82eb,0x164e,0x37a5,0xb659,0x6c51,0xa20f,0xb3b6,
-    0x6bcb,0x5a20,0x5062,0x00d7,0x7c85,0x8a26,0x3539,0x688b,0x1e60,0x1955,0x0689,0xc256,
-    0xa383,0xf021,0x1f0a,0xb4bb,0x8ffc,0xb5b9,0x8764,0x5d96,0x80d9,0x0c9c,0x5d0a,0xcbcc,
-    0x617d,0x848a,0x2312,0x3540,0xc257,0x3025,0x9fc2,0x5038,0xc666,0x6cc3,0x550c,0xa19a,
-    0xa51b,0x4577,0x573c,0x1a4e,0x6c3d,0xb049,0xc4b2,0xa40c,0x2275,0xb5ae,0xa7de,0xae96,
-    0xc369,0x4963,0x0a6c,0xe6f4,0x728e,0x694f,0x70de,0x14c3,0x5672,0xb7e1,0x227d,0xabfe,
-    0x6cea,0xd052,0x7594,0xc960,0xbb00,0x84cf,0xf137,0x7c4e,0xb8b1,0xdfba,0x56a1,0xa315,
-    0x851d,0xa2f8,0xce49,0x11d5,0xe617,0x9643,0x63ae,0x1096,0x8cf3,0x13a6,0x5fa0,0x42b6,
-    0x15d7,0x721d,0x51f7,0x0bd5,0x18ec,0x8603,0xcf30,0xc90d,0x7d59,0x4897,0x3c68,0xb085,
-    0x4529,0x639f,0xccfb,0x55eb,0xe933,0xaec3,0x5ec5,0x5219,0xc6b2,0x8a43,0x4a20,0xd9f2,
-    0x981a,0xa27f,0xc4f9,0x6b87,0x60a1,0x7e78,0x36aa,0x86ef,0x9be9,0x7318,0x93b7,0x638e,
-    0x61a6,0x9175,0x136b,0xdb58,0x4a31,0x0988,0x5393,0xabe0,0x0ad9,0x6c99,0xd52d,0xe213,
-    0x308f,0xd78d,0x3a1d,0xa390,0x240b,0x1b89,0x8d3c,0x2652,0x7f14,0x0759,0x63c4,0x800f,
-    0x9cc2,0x02ac,0x785f,0xcc6b,0x82cd,0x808e,0x37ce,0xa4c7,0xe8de,0xa343,0x4bc0,0xf8a6,
-    0xac7f,0x7974,0xea1b,0x4b35,0x9eb4,0x595a,0x5b2b,0x699e,0x2b52,0xf40e,0x0ddb,0x0f88,
-    0x8700,0x36c3,0x058e,0xf16e,0x3a71,0xda1e,0x10b6,0x8654,0x96c3,0x4cb5,0x19b8,0x6518,
-    0x5717,0xd2bf,0x09fa,0xad91,0xd335,0x4902,0xae57,0xaad9,0x5299,0xe604,0x8660,0x0189,
-    0xc3de,0x41f6,0x5c1e,0xb54e,0xef25,0x4bdd,0xefa8,0x9835,0xae71,0x67cf,0xa85e,0x7b4f,
-    0x4abb,0xc0d0,0x1134,0x7eca,0xf128,0xc748,0xa49a,0xde1d,0x90ba,0xea29,0xce88,0xc62d,
-    0x0078,0x0dce,0x454b,0xc58b,0xe23b,0x2684,0xcca1,0xfe11,0x69fc,0xaaca,0x6518,0x647d,
-    0xcab2,0x97b4,
-};
-#else
 static const uint16_t kSlotDiversity[]={
     0x3771,0x56b7,0xbaa2,0x3607,0x2e4a,0x3a87,0x89a9,0xfffc,0xfc74,0x5635,0xbe60,0x32e5,
     0x9209,0x4a6a,0xedc5,0x5c68,0x6a10,0x7a2a,0xaf75,0x137e,0x0655,0x43aa,0x12e9,0x4578,
@@ -237,15 +199,14 @@ static const uint16_t kSlotDiversity[]={
     0x90ba,0xea29,0xce88,0xc62d,0x0078,0x0dce,0x454b,0xc58b,0xe23b,0x2684,0xcca1,0xfe11,
     0x69fc,0xaaca,0x6518,0x7547,
 };
-#endif
 static constexpr unsigned kDriverSlots=sizeof(kSlotDiversity)/sizeof(kSlotDiversity[0]);
 static_assert(kDriverSlots>kDispatch && kDriverSlots<=kSlots,"the dispatch slot lies in the table");
 static void install(IORegistryEntry *driver) {
     if(originalDispatch || !driver)return;
     if(kSlotDiversity[kDispatch]!=kDivDispatch)return;
-    // The table fits these classes only, each checked in the kernelcache to have exactly these slots with these discriminators:
-    // IOHIDEventDriver / AppleUserHIDEventService (326 slots on 26C5035r, 220 on 24A446). Any other subclass may have slots past
-    // the table, which a copy of this size would lose; every slot is still checked against the original table before use.
+    // The table fits these classes only, each checked in 24A446's kernelcache to have exactly these 220 slots with these discriminators:
+    // IOHIDEventDriver, and AppleUserHIDEventService, its subclass that drives this device (the user-space HID driver's service). Any
+    // other subclass may have slots past the table, which a copy of this size would lose.
     const OSMetaClass *meta=driver->getMetaClass();
     const char *name=meta?meta->getClassName():nullptr;
     if(!name || (strcmp(name,"IOHIDEventDriver") && strcmp(name,"AppleUserHIDEventService"))) {native_touch_edge_install[0]=1;return;}

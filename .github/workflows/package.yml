@@ -18,13 +18,13 @@ on:
         options: ["16k", "4k"]
         default: "16k"
       unixnu_ref:
-        description: "UniXNU core ref (pinned to sheng main with aligned Adreno740/GopFramebuffer/NativeMetal; override to test another)"
+        description: "UniXNU core ref (pinned to sheng main with aligned Adreno740/GopFramebuffer; override to test another)"
         type: string
-        default: "114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197"
+        default: "45d3308c932cc32ee3b604900ed4e347a4ba59d1"
       nativemetal_ref:
-        description: "NativeMetal ref (pinned to sheng main; override to test another)"
+        description: "NativeMetal ref (pinned to the verified revision; override to test another)"
         type: string
-        default: "2ff51c48d99817a3ae586108388e8a3af4cd219b"
+        default: "19d7e705ad716b3659908a7bc2eb7536de0b65e0"
       init_data:
         description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
         type: boolean
@@ -139,13 +139,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: uefi-vermeer
-          key: uefi-vermeer-dba0e5fb-v1
+          key: uefi-vermeer-e7c561fe-v1
 
       - uses: actions/checkout@v4
         if: steps.uefi-cache.outputs.cache-hit != 'true'
         with:
           repository: yalei16/uefi-vermeer
-          ref: dba0e5fbfcfd49739a9bc91f713f923f63645718
+          ref: e7c561fe4498985c39629372cd21369fc6f1c663
           path: uefi-vermeer
           submodules: recursive
 
@@ -154,7 +154,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: uefi-vermeer
-          key: uefi-vermeer-dba0e5fb-v1
+          key: uefi-vermeer-e7c561fe-v1
 
       - name: K70 DRAM size patch
         run: |
@@ -258,6 +258,7 @@ jobs:
           python3 device/patches/dpu-soft-latch.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
           python3 device/patches/preferred-ui-scale.py UniXNU/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
           python3 device/patches/runtime-display-override.py UniXNU/scripts/build-boot-runtime.py
+          python3 device/patches/payload-extra-files.py UniXNU/scripts/unixnu/payload.py
           python3 device/patches/usb-ncm-iad.py UniXNU/kits/XnuPrelink/fileset_emit.py
           python3 device/patches/adreno-vermeer-delta.py UniXNU/drivers/Adreno740/NativeAdrenoTimer.cpp UniXNU/drivers/Adreno740/NativeAdrenoService.cpp
           python3 device/patches/adreno-pool-scrub.py UniXNU/drivers/Adreno740/NativeAdrenoCpu.cpp
